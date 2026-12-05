@@ -74,6 +74,7 @@ orders:
 log:
   level: "info"
   showRequestParams: false
+  onlyError: true
 
 # 请求/响应加解密（RSA + AES-GCM）。生成密钥对（自动写入本文件，不会改 mode/routes）:
 #  bun run gen:crypto-keys production   （已有密钥需加 --force 才会覆盖）

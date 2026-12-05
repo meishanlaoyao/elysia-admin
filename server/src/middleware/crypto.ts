@@ -43,6 +43,34 @@ function ParseRoutes(routes: typeof config.crypto.routes): ParsedRoute[] {
 const parsedRoutes = ParseRoutes(config.crypto.routes);
 
 /**
+ * 从绝对地址取出路径，不创建 URL 对象
+ * @param url 请求的绝对地址
+ * @returns 不含 query 和 hash 的路径
+ */
+function requestPath(url: string): string {
+    const scheme = url.indexOf('://');
+    const start = scheme === -1 ? url.indexOf('/') : url.indexOf('/', scheme + 3);
+    if (start < 0) return '/';
+    let end = url.length;
+    const query = url.indexOf('?', start);
+    if (query !== -1) end = query;
+    const hash = url.indexOf('#', start);
+    if (hash !== -1 && hash < end) end = hash;
+    return url.slice(start, end);
+};
+
+/**
+ * include 模式下，方法不在任何加密规则里时无需再解析路径
+ * @param method HTTP 方法
+ * @returns 是否可以直接放行
+ */
+function includeMethodMiss(method: string): boolean {
+    if (config.crypto.mode !== 'include') return false;
+    const upper = method.toUpperCase();
+    return !parsedRoutes.some((r) => r.methods.has('*') || r.methods.has(upper));
+};
+
+/**
  * 判断请求是否要求加密：include 模式命中列表才加密；exclude 模式未命中才加密
  * @param method HTTP 方法
  * @param path 请求路径（不含 query）
@@ -71,7 +99,9 @@ export function CryptoMiddleware(app: Elysia) {
     app.onRequest(async ({ request }) => {
         const wrapped = request.headers.get(KEY_HEADER);
         if (!wrapped) {
-            if (ShouldEncrypt(request.method, new URL(request.url).pathname)) throw CryptoError('该接口需加密传输');
+            if (!includeMethodMiss(request.method) && ShouldEncrypt(request.method, requestPath(request.url))) {
+                throw CryptoError('该接口需加密传输');
+            };
             return;
         };
         try {

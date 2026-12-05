@@ -22,6 +22,7 @@ const raw = YAML.parse(text) as Record<string, unknown>;
 (raw as { log: Record<string, unknown> }).log = {
     level: 'info',
     showRequestParams: true,
+    onlyError: true,
     ...(raw.log as Record<string, unknown> | undefined),
 };
 

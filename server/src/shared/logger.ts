@@ -26,6 +26,7 @@ const isWorker = isWorkerRole();
 const useFileLogs = isProduction && isDistRuntime();
 const logLevel = config.log.level;
 const showRequestParams = config.log.showRequestParams;
+const httpOnlyError = config.log.onlyError;
 
 const fileStreams: DailyRotatingStream[] = [];
 
@@ -295,6 +296,7 @@ class Logger {
         const duration = Date.now() - (startTime || Date.now());
         const method = request?.method || 'GET';
         const code = response?.code || set?.status || 500;
+        if (httpOnlyError && Number(code) < 400) return;
         const fields: Record<string, any> = {
             method,
             path,

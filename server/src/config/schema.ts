@@ -126,6 +126,8 @@ const LogSchema = t.Object({
     level: t.String(),
     /** 是否在 HTTP 请求日志中记录 query / body / params */
     showRequestParams: t.Boolean(),
+    /** 为 true 时访问日志只记 4xx/5xx，成功请求不写 */
+    onlyError: t.Boolean(),
 }, strict);
 
 /** 请求/响应加解密配置（RSA + AES-GCM 混合加密） */
