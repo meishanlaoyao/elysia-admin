@@ -1,7 +1,7 @@
 import type { Elysia } from 'elysia';
 import { BaseResultData } from '@/core/result';
 import { logger } from '@/shared/logger';
-import { getHttpStatus, getPgErrorCode, logServerError } from '@/shared/server-error';
+import { getHttpStatus, getPgErrorCode, logServerError, mapPgError } from '@/shared/server-error';
 
 /**
  * 配置全局错误处理器
@@ -35,9 +35,11 @@ export function ConfigureErrorHandler(app: Elysia) {
             const message = error instanceof Error ? error.message : String(error);
             return BaseResultData.fail(httpStatus, message);
         };
-        if (getPgErrorCode(error) === '23505') {
-            set.status = 409;
-            return BaseResultData.fail(409, '数据已存在');
+        const pgMapped = mapPgError(error);
+        if (pgMapped) {
+            logger.warn(`数据库错误 code=${getPgErrorCode(error)} status=${pgMapped.httpStatus}`);
+            set.status = pgMapped.httpStatus;
+            return BaseResultData.fail(pgMapped.httpStatus, pgMapped.message);
         };
         logServerError('未处理异常', error);
         set.status = 500;

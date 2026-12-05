@@ -6,7 +6,7 @@ import { GetUserBy, RegisterUser, SetUserPassword, InvalidateUserSession, ClearU
 import { GenerateUUID } from '@/shared/uuid';
 import { GetNowTime, ConvertTimeToSecond } from '@/shared/time';
 import { CacheEnum } from '@/constants/enum';
-import { Get, Set, Del, SAdd, SRem } from '@/core/database/redis';
+import { Get, Set, Del, SAdd, SRem, Expire } from '@/core/database/redis';
 import { SendMail } from '@/infrastructure/clients/smtp';
 import { GenerateForgetPasswordHtmlTemplate } from '@/shared/htmltemplate';
 import config from '@/config';
@@ -24,83 +24,87 @@ function isPublicRegisterAllowed(): boolean {
 };
 
 export async function accountPasswordLogin(ctx: AppContext) {
-        const { username, password } = ctx.body as any;
-        const user = await GetUserBy('username', username);
-        if (!user) return BaseResultData.fail(400, '用户名或密码错误');
-        if (!user?.status) return BaseResultData.fail(403, '用户已停用');
-        if (user?.delFlag) return BaseResultData.fail(410, '用户已删除');
-        if (!(await BcryptCompare(password, user?.password || ''))) {
-            await addPasswordErrorTimes(ctx);
-            return BaseResultData.fail(400, '用户名或密码错误');
-        };
-        const payload = { userId: user.userId };
-        const cleared = await ClearUserRefreshTokens(user.userId);
-        if (!cleared) return BaseResultData.fail(500, '刷新令牌删除失败');
-        const tokens = await generateAndStoreTokens(payload);
-        if ('error' in tokens) return tokens.error;
-        const { roles, permissions } = await GetUserRoleAndPermission(user.userId);
-        const clientInfo = await GetClientInfo(ctx);
-        ctx.clientInfo = clientInfo;
-        const userInfo = {
-            userId: user.userId, // 用户 ID [必须]
-            username: user.username,
-            email: user.email,
-            phone: user.phone,
-            sex: user.sex,
-            avatar: user.avatar,
-            loginLocation: clientInfo.loginLocation, // 登录地点 [必须]
-            ipaddr: clientInfo.ipaddr, // 客户端 IP 地址 [必须]
-            roles, // 角色列表 [必须]
-            userType: 'admin' as IAccountType, // 用户类型 [必须]
-            loginTime: GetNowTime(), // 登录时间 [必须]
-        };
-        const onlineKey = CacheEnum.ONLINE_USER + user.userId;
-        const isSetOnline = await Set(onlineKey, userInfo);
-        if (!isSetOnline) return BaseResultData.fail(500, '在线用户设置失败');
-        const isIndexed = await SAdd(CacheEnum.ONLINE_USER_INDEX, user.userId);
-        if (!isIndexed) {
-            await Del(onlineKey);
-            return BaseResultData.fail(500, '在线用户设置失败');
-        }
-        const isSetPerm = await Set(CacheEnum.USER_PERM + user.userId, permissions);
-        if (!isSetPerm) return BaseResultData.fail(500, '用户权限缓存设置失败');
-        const sessionUser = { ...userInfo, permissions };
-        SetOnlineUserL1(user.userId, sessionUser);
-        ctx.user = sessionUser;
-        return BaseResultData.ok(tokens);
+    const { username, password } = ctx.body as any;
+    const user = await GetUserBy('username', username);
+    if (!user) return BaseResultData.fail(400, '用户名或密码错误');
+    if (!user?.status) return BaseResultData.fail(403, '用户已停用');
+    if (user?.delFlag) return BaseResultData.fail(410, '用户已删除');
+    if (!(await BcryptCompare(password, user?.password || ''))) {
+        await addPasswordErrorTimes(ctx);
+        return BaseResultData.fail(400, '用户名或密码错误');
+    };
+    const payload = { userId: user.userId };
+    const cleared = await ClearUserRefreshTokens(user.userId);
+    if (!cleared) return BaseResultData.fail(500, '刷新令牌删除失败');
+    const tokens = await generateAndStoreTokens(payload);
+    if ('error' in tokens) return tokens.error;
+    const { roles, permissions } = await GetUserRoleAndPermission(user.userId);
+    const clientInfo = await GetClientInfo(ctx);
+    ctx.clientInfo = clientInfo;
+    const userInfo = {
+        userId: user.userId, // 用户 ID [必须]
+        username: user.username,
+        email: user.email,
+        phone: user.phone,
+        sex: user.sex,
+        avatar: user.avatar,
+        loginLocation: clientInfo.loginLocation, // 登录地点 [必须]
+        ipaddr: clientInfo.ipaddr, // 客户端 IP 地址 [必须]
+        roles, // 角色列表 [必须]
+        userType: 'admin' as IAccountType, // 用户类型 [必须]
+        loginTime: GetNowTime(), // 登录时间 [必须]
+    };
+    const onlineKey = CacheEnum.ONLINE_USER + user.userId;
+    const sessionTtl = ConvertTimeToSecond(config.jwt.refreshToken.expiresIn);
+    const isSetOnline = await Set(onlineKey, userInfo, sessionTtl);
+    if (!isSetOnline) return BaseResultData.fail(500, '在线用户设置失败');
+    const isIndexed = await SAdd(CacheEnum.ONLINE_USER_INDEX, user.userId);
+    if (!isIndexed) {
+        await Del(onlineKey);
+        return BaseResultData.fail(500, '在线用户设置失败');
+    };
+    const isSetPerm = await Set(CacheEnum.USER_PERM + user.userId, permissions, sessionTtl);
+    if (!isSetPerm) return BaseResultData.fail(500, '用户权限缓存设置失败');
+    const sessionUser = { ...userInfo, permissions };
+    SetOnlineUserL1(user.userId, sessionUser);
+    ctx.user = sessionUser;
+    return BaseResultData.ok(tokens);
 };
 
 export async function refreshToken(ctx: AppContext) {
-        const { refreshToken } = ctx.body as any;
-        if (!refreshToken) return BaseResultData.fail(404, '刷新令牌不存在');
-        const payload = await VerifyToken('refreshToken', refreshToken);
-        if (!payload) return BaseResultData.fail(400, '刷新令牌无效');
-        const oldKey = CacheEnum.REFRESH_TOKEN + `${payload.userId}:${payload.uuid}`;
-        const oldPayload = await Get(oldKey);
-        if (!oldPayload) {
-            const usedKey = CacheEnum.REFRESH_USED + `${payload.userId}:${payload.uuid}`;
-            if (await Get(usedKey)) {
-                await InvalidateUserSession(payload.userId);
-                return BaseResultData.fail(401, '会话已失效，请重新登录');
-            };
-            return BaseResultData.fail(400, '刷新令牌无效');
-        };
-        const isDel = await Del(oldKey);
-        if (!isDel) return BaseResultData.fail(500, '刷新令牌删除失败');
-        await SRem(CacheEnum.REFRESH_TOKEN_INDEX + payload.userId, oldKey);
-        const refreshExpiresIn = ConvertTimeToSecond(config.jwt.refreshToken.expiresIn);
+    const { refreshToken } = ctx.body as any;
+    if (!refreshToken) return BaseResultData.fail(404, '刷新令牌不存在');
+    const payload = await VerifyToken('refreshToken', refreshToken);
+    if (!payload) return BaseResultData.fail(400, '刷新令牌无效');
+    const oldKey = CacheEnum.REFRESH_TOKEN + `${payload.userId}:${payload.uuid}`;
+    const oldPayload = await Get(oldKey);
+    if (!oldPayload) {
         const usedKey = CacheEnum.REFRESH_USED + `${payload.userId}:${payload.uuid}`;
-        await Set(usedKey, 1, refreshExpiresIn);
-        const tokens = await generateAndStoreTokens(oldPayload);
-        if ('error' in tokens) return tokens.error;
-        return BaseResultData.ok(tokens);
+        if (await Get(usedKey)) {
+            await InvalidateUserSession(payload.userId);
+            return BaseResultData.fail(401, '会话已失效，请重新登录');
+        };
+        return BaseResultData.fail(400, '刷新令牌无效');
+    };
+    const isDel = await Del(oldKey);
+    if (!isDel) return BaseResultData.fail(500, '刷新令牌删除失败');
+    await SRem(CacheEnum.REFRESH_TOKEN_INDEX + payload.userId, oldKey);
+    const refreshExpiresIn = ConvertTimeToSecond(config.jwt.refreshToken.expiresIn);
+    const usedKey = CacheEnum.REFRESH_USED + `${payload.userId}:${payload.uuid}`;
+    await Set(usedKey, 1, refreshExpiresIn);
+    const tokens = await generateAndStoreTokens(oldPayload);
+    if ('error' in tokens) return tokens.error;
+    // 会话随刷新令牌续期，保证活跃用户不会因固定 TTL 被踢出
+    await Expire(CacheEnum.ONLINE_USER + payload.userId, refreshExpiresIn);
+    await Expire(CacheEnum.USER_PERM + payload.userId, refreshExpiresIn);
+    return BaseResultData.ok(tokens);
 };
 
 export async function registerUser(ctx: AppContext) {
-        if (!isPublicRegisterAllowed()) return BaseResultData.fail(403, '公开注册已关闭');
-        const { username, password } = ctx.body as any;
-        await RegisterUser(username, password);
-        return BaseResultData.ok();
+    if (!isPublicRegisterAllowed()) return BaseResultData.fail(403, '公开注册已关闭');
+    const { username, password } = ctx.body as any;
+    await RegisterUser(username, password);
+    return BaseResultData.ok();
 };
 
 export async function forgetPassword(ctx: AppContext) {
@@ -132,14 +136,14 @@ export async function forgetPassword(ctx: AppContext) {
 };
 
 export async function resetPassword(ctx: AppContext) {
-        const { uid, token, password } = ctx.body as any;
-        const key = CacheEnum.FORGET_PASSWORD + uid;
-        const payload = await Get(key);
-        if (!payload || payload.token !== token) return BaseResultData.fail(400, '重置令牌无效');
-        await SetUserPassword(uid, password);
-        const isDel = await Del(key);
-        if (!isDel) return BaseResultData.fail(500, '重置令牌删除失败');
-        return BaseResultData.ok(null, '密码重置成功');
+    const { uid, token, password } = ctx.body as any;
+    const key = CacheEnum.FORGET_PASSWORD + uid;
+    const payload = await Get(key);
+    if (!payload || payload.token !== token) return BaseResultData.fail(400, '重置令牌无效');
+    await SetUserPassword(uid, password);
+    const isDel = await Del(key);
+    if (!isDel) return BaseResultData.fail(500, '重置令牌删除失败');
+    return BaseResultData.ok(null, '密码重置成功');
 };
 
 export async function logout(ctx: AppContext) {

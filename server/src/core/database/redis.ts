@@ -16,7 +16,7 @@ function getRedisInstance(): Redis {
             // 连接池配置
             maxRetriesPerRequest: 3, // 每个请求最大重试次数
             enableReadyCheck: true, // 启用就绪检查
-            enableOfflineQueue: true, // 启用离线队列
+            enableOfflineQueue: false, // 断线时命令直接失败，避免在进程内无限排队（启动时已显式 ConnectRedis）
             connectTimeout: 10000, // 连接超时 10秒
             // 启动编排显式 ConnectRedis；禁止模块加载即拨号
             lazyConnect: true,
@@ -122,6 +122,22 @@ export async function Set(key: string, value: any, expire?: number): Promise<boo
         return true;
     } catch (error) {
         logger.error("Redis set error:" + error);
+        return false;
+    }
+};
+
+/**
+ * 刷新 key 的过期时间
+ * @param key 缓存key
+ * @param expire 过期时间（单位秒）
+ * @returns 是否成功
+ */
+export async function Expire(key: string, expire: number): Promise<boolean> {
+    try {
+        await redis.expire(key, expire);
+        return true;
+    } catch (error) {
+        logger.error("Redis expire error:" + error);
         return false;
     }
 };
