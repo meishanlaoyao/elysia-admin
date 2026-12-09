@@ -44,6 +44,7 @@ export async function accountPasswordLogin(ctx: AppContext) {
     const userInfo = {
         userId: user.userId, // 用户 ID [必须]
         username: user.username,
+        nickname: user.nickname,
         email: user.email,
         phone: user.phone,
         sex: user.sex,
