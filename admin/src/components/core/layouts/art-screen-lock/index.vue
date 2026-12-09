@@ -20,7 +20,7 @@
       <ElDialog v-model="visible" :width="370" :show-close="false" @open="handleDialogOpen">
         <div class="flex-c flex-col">
           <img class="w-16 h-16 rounded-full" :src="userInfo.avatar || defaultAvatar" alt="用户头像" />
-          <div class="mt-7.5 mb-3.5 text-base font-medium">{{ userInfo.username }}</div>
+          <div class="mt-7.5 mb-3.5 text-base font-medium">{{ userInfo.nickname || userInfo.username }}</div>
           <ElForm ref="formRef" :model="formData" :rules="rules" class="w-[90%]" @submit.prevent="handleLock">
             <ElFormItem prop="password">
               <ElInput v-model="formData.password" type="password" :placeholder="$t('lockScreen.lock.inputPlaceholder')"
@@ -46,7 +46,7 @@
       <div class="flex-c flex-col w-80">
         <img class="w-16 h-16 mt-5 rounded-full" :src="userInfo.avatar || defaultAvatar" alt="用户头像" />
         <div class="mt-3 mb-3.5 text-base font-medium">
-          {{ userInfo.username }}
+          {{ userInfo.nickname || userInfo.username }}
         </div>
         <ElForm ref="unlockFormRef" :model="unlockForm" :rules="rules" class="w-full !px-2.5"
           @submit.prevent="handleUnlock">

@@ -29,6 +29,7 @@ declare namespace Api {
             roles: string[]
             userId: string
             username: string
+            nickname?: string
             email: string
             avatar?: string
         }

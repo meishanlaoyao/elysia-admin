@@ -120,25 +120,44 @@ export async function update(ctx: AppContext) {
     });
     if (user.status === false) {
         await InvalidateUserSession(user.userId);
-    } else if (roles !== undefined) {
-        await InvalidateUserPermissionCache(user.userId);
+    } else {
+        if (roles !== undefined) await InvalidateUserPermissionCache(user.userId);
         const online = await Get(CacheEnum.ONLINE_USER + user.userId);
         if (online) {
-            const { roles: newRoles } = await GetUserRoleAndPermission(user.userId);
-            online.roles = newRoles;
-            delete online.permissions;
+            for (const key of ['nickname', 'email', 'phone', 'sex', 'avatar'] as const) {
+                if (user[key] !== undefined) online[key] = user[key];
+            }
+            if (roles !== undefined) {
+                const { roles: newRoles } = await GetUserRoleAndPermission(user.userId);
+                online.roles = newRoles;
+                delete online.permissions;
+            }
             await RedisSet(CacheEnum.ONLINE_USER + user.userId, online);
-        };
+            DeleteOnlineUserL1(user.userId);
+        }
     };
     return BaseResultData.ok();
 };
 
+/**
+ * 更新当前用户基本资料，并同步在线用户缓存中的展示字段
+ * @param ctx 请求上下文，body 为可更新的用户字段
+ * @returns 更新结果
+ */
 export async function updateBasic(ctx: AppContext) {
     const data = ctx.body as typeof systemUserSchema.$inferSelect;
     const userId = ctx?.user?.userId as string;
     const { password, ...rest } = data;
     const user = rest as typeof systemUserSchema.$inferSelect;
     await UpdateByKey(systemUserSchema, 'userId', null, { ...user, userId });
+    const online = await Get(CacheEnum.ONLINE_USER + userId);
+    if (online) {
+        for (const key of ['nickname', 'email', 'phone', 'sex', 'avatar'] as const) {
+            if (user[key] !== undefined) online[key] = user[key];
+        };
+        await RedisSet(CacheEnum.ONLINE_USER + userId, online);
+        DeleteOnlineUserL1(userId);
+    };
     return BaseResultData.ok();
 };
 
