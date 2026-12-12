@@ -54,9 +54,17 @@ export const CacheEnum = {
      */
     FORGET_PASSWORD: `${config.app.id}:forgetPassword:`,
     /**
-     * 熔断的api
+     * 熔断的api（升级前的逐接口字符串键，仅迁移时扫描）
      */
     FALLBACK_API: `${config.app.id}:fallbackApi:`,
+    /**
+     * 熔断接口 SET（成员为 METHOD:path）
+     */
+    FALLBACK_API_SET: `${config.app.id}:fallbackApiSet`,
+    /**
+     * 熔断键已迁移到 SET 的标记
+     */
+    FALLBACK_API_MIGRATED: `${config.app.id}:fallbackApiMigrated`,
     /**
      * 系统IP黑名单
      */

@@ -72,10 +72,10 @@ export async function findList(ctx: AppContext) {
         pageNum,
         pageSize,
         orderByColumn,
-        sortRule
+        sortRule,
+        omit: ['password'],
     });
-    const safeList = list.map(({ password, ...item }) => ({ ...item }));
-    return BaseResultData.ok({ list: safeList, total });
+    return BaseResultData.ok({ list, total });
 };
 
 export async function findPerm(ctx: AppContext) {

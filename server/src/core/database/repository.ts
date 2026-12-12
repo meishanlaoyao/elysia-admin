@@ -329,6 +329,8 @@ export interface PaginationOptions<T extends PgTable = any> {
     pageSize?: number | string;
     orderByColumn?: string | PgColumn;
     sortRule?: string;
+    /** 不查出的列，使用 schema 上的字段名，例如 `password` */
+    omit?: string[];
 };
 
 /**
@@ -364,7 +366,10 @@ export async function FindPage<T extends PgTable>(
     const offset = (page - 1) * size;
     const limit = size;
     // 使用窗口函数 COUNT(*) OVER() 将总数与列表合并为单次查询
-    const columns = getTableColumns(schema as any);
+    const columns = { ...getTableColumns(schema as any) };
+    if (options.omit?.length) {
+        for (const key of options.omit) delete columns[key];
+    };
     let query = pg
         .select({ ...columns, _total: sql<number>`COUNT(*) OVER()` })
         .from(schema as any)

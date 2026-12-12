@@ -15,9 +15,11 @@ import { IsIpAddress } from '@/core/check';
 import { CacheEnum } from '@/constants/enum';
 import { WithCache } from '@/core/cache';
 import { Del } from '@/core/database/redis';
+import { CreateSetSnapshot } from '@/shared/set-snapshot';
 
 async function invalidateIpBlackCache() {
     if (config.guard.ipBlacklist) await Del(CacheEnum.IP_BLACK);
+    ipBlackSnapshot.clear();
 };
 
 export async function create(ctx: AppContext) {
@@ -59,7 +61,10 @@ export async function remove(ctx: AppContext) {
     return BaseResultData.ok();
 };
 
-// 获取缓存黑名单ip，已启用的数据
+/**
+ * 读取已启用的 IP 黑名单（Redis，未命中时查库）
+ * @returns 黑名单记录
+ */
 export async function GetCacheIpBlackList() {
     const data = await WithCache(
         CacheEnum.IP_BLACK,
@@ -71,7 +76,27 @@ export async function GetCacheIpBlackList() {
             return await FindAll(systemIpBlackSchema, where);
         }
     );
-    return data?.filter(item => item.status) || [];
+    return data || [];
+};
+
+const ipBlackSnapshot = CreateSetSnapshot(async () => {
+    const list = await GetCacheIpBlackList();
+    if (!Array.isArray(list)) return [];
+    const ips: string[] = [];
+    for (const item of list) {
+        if (item?.status && item.ipAddress) ips.push(item.ipAddress);
+    };
+    return ips;
+});
+
+/**
+ * 判断 IP 是否在黑名单中。进程内快照约 2 秒刷新一次。
+ * @param ip 客户端 IP
+ * @returns 在黑名单中返回 true
+ */
+export async function IsIpBlacklisted(ip: string): Promise<boolean> {
+    if (!ip) return false;
+    return ipBlackSnapshot.has(ip);
 };
 
 // 插入数据
