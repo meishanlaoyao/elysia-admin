@@ -83,7 +83,7 @@ export async function findPerm(ctx: AppContext) {
     const user = await Get(CacheEnum.ONLINE_USER + userId);
     if (!user) return BaseResultData.fail(404);
     const permissions = await GetOrLoadUserPermissions(userId);
-    const { loginLocation, ipaddr, userType, loginTime, ...rest } = user;
+    const { loginLocation, ipaddr, userType, loginTime, sessionId, ...rest } = user;
     return BaseResultData.ok({ ...rest, permissions });
 };
 

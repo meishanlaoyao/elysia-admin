@@ -20,7 +20,8 @@ export async function findList(ctx: AppContext) {
             ghosts.push(userId);
             continue;
         }
-        const { roles, permissions, ...rest } = data;
+        // sessionId 仅用于服务端会话校验，不下发到在线用户列表
+        const { roles, permissions, sessionId, ...rest } = data;
         list.push(rest);
     }
     if (ghosts.length) await SRem(CacheEnum.ONLINE_USER_INDEX, ghosts);

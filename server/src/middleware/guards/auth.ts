@@ -8,6 +8,7 @@ import { GetOrLoadUserPermissions } from '@/modules/system-role/handle';
 
 /**
  * 身份验证守卫
+ * 校验 access token，并比对 sessionId 与当前在线会话：不一致说明账号已在其他地方登录
  */
 export async function AuthGuard(ctx: AppContext) {
     const routeInfo = ctx?.routeInfo;
@@ -18,7 +19,7 @@ export async function AuthGuard(ctx: AppContext) {
     const token = auth.split(' ')[1];
     if (!token) return BaseResultData.fail(401);
     const payload = await VerifyToken('accessToken', token);
-    if (!payload?.userId) return BaseResultData.fail(401);
+    if (!payload?.userId || !payload?.sessionId) return BaseResultData.fail(401);
     let user = GetOnlineUserL1(payload.userId);
     if (!user) {
         user = await Get(CacheEnum.ONLINE_USER + payload.userId);
@@ -26,5 +27,6 @@ export async function AuthGuard(ctx: AppContext) {
         user.permissions = await GetOrLoadUserPermissions(payload.userId);
         SetOnlineUserL1(payload.userId, user);
     };
+    if (user.sessionId !== payload.sessionId) return BaseResultData.fail(401, '账号已在其他地方登录');
     ctx.user = user;
 };

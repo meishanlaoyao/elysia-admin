@@ -23,6 +23,14 @@ function isPublicRegisterAllowed(): boolean {
     return config.app.allowPublicRegister ?? false;
 };
 
+/**
+ * 账号密码登录
+ * 1. 校验用户状态与密码
+ * 2. 生成新的 sessionId，清除该用户全部旧 refresh token（旧会话被挤下线）
+ * 3. 签发 access / refresh token，并写入在线用户与权限缓存
+ * @param ctx 请求上下文，body 含 username / password
+ * @returns 令牌信息，或登录失败结果
+ */
 export async function accountPasswordLogin(ctx: AppContext) {
     const { username, password } = ctx.body as any;
     const user = await GetUserBy('username', username);
@@ -33,7 +41,8 @@ export async function accountPasswordLogin(ctx: AppContext) {
         await addPasswordErrorTimes(ctx);
         return BaseResultData.fail(400, '用户名或密码错误');
     };
-    const payload = { userId: user.userId };
+    const sessionId = GenerateUUID();
+    const payload = { userId: user.userId, sessionId };
     const cleared = await ClearUserRefreshTokens(user.userId);
     if (!cleared) return BaseResultData.fail(500, '刷新令牌删除失败');
     const tokens = await generateAndStoreTokens(payload);
@@ -43,6 +52,7 @@ export async function accountPasswordLogin(ctx: AppContext) {
     ctx.clientInfo = clientInfo;
     const userInfo = {
         userId: user.userId, // 用户 ID [必须]
+        sessionId, // 会话标识 [必须]（仅服务端校验，不对外返回）
         username: user.username,
         nickname: user.nickname,
         email: user.email,
@@ -72,6 +82,14 @@ export async function accountPasswordLogin(ctx: AppContext) {
     return BaseResultData.ok(tokens);
 };
 
+/**
+ * 刷新令牌
+ * 1. 校验 refresh token 与 Redis 记录（含轮换墓碑检测）
+ * 2. 校验 sessionId 仍是该用户当前会话，否则视为被挤下线
+ * 3. 轮换 refresh token 并续期在线会话 / 权限缓存
+ * @param ctx 请求上下文，body 含 refreshToken
+ * @returns 新令牌信息，或失败结果
+ */
 export async function refreshToken(ctx: AppContext) {
     const { refreshToken } = ctx.body as any;
     if (!refreshToken) return BaseResultData.fail(404, '刷新令牌不存在');
@@ -87,20 +105,30 @@ export async function refreshToken(ctx: AppContext) {
         };
         return BaseResultData.fail(400, '刷新令牌无效');
     };
+    const online = await Get(CacheEnum.ONLINE_USER + payload.userId);
+    if (!online?.sessionId || online.sessionId !== oldPayload.sessionId) {
+        await Del(oldKey);
+        await SRem(CacheEnum.REFRESH_TOKEN_INDEX + payload.userId, oldKey);
+        return BaseResultData.fail(401, '账号已在其他地方登录');
+    };
     const isDel = await Del(oldKey);
     if (!isDel) return BaseResultData.fail(500, '刷新令牌删除失败');
     await SRem(CacheEnum.REFRESH_TOKEN_INDEX + payload.userId, oldKey);
     const refreshExpiresIn = ConvertTimeToSecond(config.jwt.refreshToken.expiresIn);
     const usedKey = CacheEnum.REFRESH_USED + `${payload.userId}:${payload.uuid}`;
     await Set(usedKey, 1, refreshExpiresIn);
-    const tokens = await generateAndStoreTokens(oldPayload);
+    const tokens = await generateAndStoreTokens({ userId: oldPayload.userId, sessionId: oldPayload.sessionId });
     if ('error' in tokens) return tokens.error;
-    // 会话随刷新令牌续期，保证活跃用户不会因固定 TTL 被踢出
     await Expire(CacheEnum.ONLINE_USER + payload.userId, refreshExpiresIn);
     await Expire(CacheEnum.USER_PERM + payload.userId, refreshExpiresIn);
     return BaseResultData.ok(tokens);
 };
 
+/**
+ * 公开注册用户
+ * @param ctx 请求上下文，body 含 username / password
+ * @returns 注册结果
+ */
 export async function registerUser(ctx: AppContext) {
     if (!isPublicRegisterAllowed()) return BaseResultData.fail(403, '公开注册已关闭');
     const { username, password } = ctx.body as any;
@@ -108,6 +136,11 @@ export async function registerUser(ctx: AppContext) {
     return BaseResultData.ok();
 };
 
+/**
+ * 发送忘记密码重置邮件
+ * @param ctx 请求上下文，body 含 email
+ * @returns 统一提示结果（不暴露邮箱是否存在）
+ */
 export async function forgetPassword(ctx: AppContext) {
     const { email } = ctx.body as any;
     const user = await GetUserBy('email', email);
@@ -136,6 +169,11 @@ export async function forgetPassword(ctx: AppContext) {
     return BaseResultData.ok(null, '如果该邮箱存在，我们已发送重置邮件');
 };
 
+/**
+ * 通过邮件令牌重置密码
+ * @param ctx 请求上下文，body 含 uid / token / password
+ * @returns 重置结果
+ */
 export async function resetPassword(ctx: AppContext) {
     const { uid, token, password } = ctx.body as any;
     const key = CacheEnum.FORGET_PASSWORD + uid;
@@ -147,6 +185,11 @@ export async function resetPassword(ctx: AppContext) {
     return BaseResultData.ok(null, '密码重置成功');
 };
 
+/**
+ * 退出登录，使当前用户会话立即失效
+ * @param ctx 请求上下文，需已通过鉴权
+ * @returns 退出结果
+ */
 export async function logout(ctx: AppContext) {
     const userId = ctx?.user?.userId;
     if (!userId) return BaseResultData.ok();
@@ -156,7 +199,7 @@ export async function logout(ctx: AppContext) {
 
 /**
  * 生成并存储令牌；refresh key 写入后登记到用户 SET 索引
- * @param payload 含 userId 的载荷
+ * @param payload 含 userId / sessionId 的载荷，sessionId 绑定当前登录会话
  * @returns tokens 或 error
  */
 async function generateAndStoreTokens(payload: any): Promise<{ accessToken: string, refreshToken: string, accessExpiresIn: number, refreshExpiresIn: number } | { error: any }> {

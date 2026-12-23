@@ -145,7 +145,7 @@ function createHttpError(message: string, code: number) {
 }
 
 /** 刷新token */
-async function refreshAccessToken(): Promise<string> {
+async function refreshAccessToken(unauthorizedMessage?: string): Promise<string> {
   const userStore = useUserStore()
 
   try {
@@ -164,13 +164,11 @@ async function refreshAccessToken(): Promise<string> {
     if (code === ApiStatus.success && data?.accessToken) {
       userStore.setToken(data.accessToken, data.refreshToken)
       return data.accessToken
-    }
-    // 后端返回非200业务码（如 400 格式错误），视为刷新失败，直接登出
+    };
     throw createHttpError(msg || $t('httpMsg.refreshTokenFailed'), code)
   } catch (error) {
-    // 刷新失败：清空 token 并立即登出，不依赖上层处理
     userStore.setToken('')
-    handleUnauthorizedError()
+    handleUnauthorizedError(unauthorizedMessage)
   }
 }
 
@@ -184,6 +182,9 @@ async function handleUnauthorizedResponse(
     handleUnauthorizedError()
     return Promise.reject(response)
   }
+
+  // 后端 401 的业务提示（如“账号已在其他地方登录”），刷新失败时透传给用户
+  const unauthorizedMessage = (response?.data as BaseResponse | undefined)?.msg || undefined
 
   // 如果正在刷新token，将请求加入队列
   if (isRefreshing && refreshPromise) {
@@ -199,7 +200,7 @@ async function handleUnauthorizedResponse(
 
   // 开始刷新token
   isRefreshing = true
-  refreshPromise = refreshAccessToken()
+  refreshPromise = refreshAccessToken(unauthorizedMessage)
 
   try {
     const newToken = await refreshPromise

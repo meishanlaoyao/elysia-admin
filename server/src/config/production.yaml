@@ -1,5 +1,5 @@
 ﻿app:
-  id: "Elysia-Admin"
+  id: "Elysia-Admin-V2"
   port: 3000
   prefix: "/api"
   staticDir: "public"
@@ -26,10 +26,10 @@
 jwt:
   accessToken:
     expiresIn: "15m"
-    secret: "elysia-admin-accessToken"
+    secret: "elysia-admin-v2-accessToken"
   refreshToken:
     expiresIn: "7d"
-    secret: "elysia-admin-refreshToken"
+    secret: "elysia-admin-v2-refreshToken"
 
 redis:
   # 多应用共库时 SCAN/Keys 会扫全 DB；建议本应用独占 db（如 1），勿与其它项目共用 0
@@ -45,7 +45,7 @@ pg:
   username: "postgres"
   user: "postgres"
   password: "123456"
-  database: "elysia-admin"
+  database: "ea_v2"
   max: 10
   idle_timeout: 30
   connect_timeout: 10
