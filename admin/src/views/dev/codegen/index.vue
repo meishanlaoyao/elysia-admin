@@ -8,8 +8,10 @@
         <template #left>
           <ElSpace wrap>
             <ElButton @click="showDialog('add')" v-ripple>
-              <ArtSvgIcon icon="ri:magic-line" class="mr-1" />
               新增生成
+            </ElButton>
+            <ElButton type="danger" :disabled="selectedRows.length === 0" @click="handleBatchDelete" v-ripple>
+              批量删除
             </ElButton>
             <ElTag type="warning" effect="plain">仅开发环境可用</ElTag>
           </ElSpace>
@@ -17,7 +19,8 @@
       </ArtTableHeader>
 
       <ArtTable :loading="loading" :data="data" :columns="columns" :pagination="pagination"
-        @pagination:size-change="handleSizeChange" @pagination:current-change="handleCurrentChange" />
+        @selection-change="handleSelectionChange" @pagination:size-change="handleSizeChange"
+        @pagination:current-change="handleCurrentChange" />
     </ElCard>
 
     <CodegenDialog v-model:visible="dialogVisible" :type="dialogType" :record="currentRecord" @success="refreshData" />
@@ -29,7 +32,6 @@
 import dayjs from 'dayjs'
 import { ElMessage, ElMessageBox, ElTag } from 'element-plus'
 import ArtButtonTable from '@/components/core/forms/art-button-table/index.vue'
-import ArtSvgIcon from '@/components/core/base/art-svg-icon/index.vue'
 import { useTable } from '@/hooks/core/useTable'
 import { fetchGetCodegenRecords, fetchGetCodegenRecord, fetchDeleteCodegenRecord } from '@/api/dev/codegen'
 import CodegenSearch from './modules/codegen-search.vue'
@@ -49,6 +51,7 @@ const previewVisible = ref(false)
 const previewPayload = ref<Api.DevCodegen.GenerateParams>()
 
 const searchForm = ref<Api.DevCodegen.RecordSearchParams>({})
+const selectedRows = ref<RecordItem[]>([])
 
 const renderMode = (row: RecordItem) =>
   h(
@@ -88,13 +91,14 @@ const {
       size: 'pageSize'
     },
     columnsFactory: () => [
+      { type: 'selection' },
       { type: 'index', width: 56, label: '#' },
-      { prop: 'slug', label: '模块标识', minWidth: 160 },
-      { prop: 'tag', label: '中文名', minWidth: 110, formatter: (row: RecordItem) => row.tag || '—' },
-      { prop: 'mode', label: '生成模式', width: 100, align: 'center', formatter: renderMode },
-      { prop: 'menuType', label: '数据类型', width: 90, align: 'center', formatter: renderMenuType },
-      { prop: 'parentPath', label: '父级菜单', minWidth: 130, formatter: (row: RecordItem) => row.parentPath || '—' },
-      { prop: 'createTime', label: '创建时间', width: 170, align: 'center', formatter: renderTime },
+      { prop: 'slug', label: '模块标识', },
+      { prop: 'tag', label: '中文名', formatter: (row: RecordItem) => row.tag || '—' },
+      { prop: 'parentPath', label: '父级菜单', formatter: (row: RecordItem) => row.parentPath || '—' },
+      { prop: 'mode', label: '生成模式', align: 'center', formatter: renderMode },
+      { prop: 'menuType', label: '数据类型', align: 'center', formatter: renderMenuType },
+      { prop: 'createTime', label: '创建时间', align: 'center', formatter: renderTime },
       {
         prop: 'operation',
         label: '操作',
@@ -114,6 +118,10 @@ const {
 const handleSearch = (params: Record<string, any>) => {
   Object.assign(searchParams, params)
   getData()
+}
+
+const handleSelectionChange = (selection: RecordItem[]): void => {
+  selectedRows.value = selection
 }
 
 const showDialog = (type: DialogType, row?: RecordItem): void => {
@@ -143,6 +151,29 @@ const deleteRecord = (row: RecordItem): void => {
   )
     .then(() => {
       fetchDeleteCodegenRecord(row.recordId).then(() => {
+        selectedRows.value = []
+        refreshData()
+      })
+    })
+    .catch(() => {
+      ElMessage.info('删除已取消')
+    })
+}
+
+const handleBatchDelete = (): void => {
+  if (selectedRows.value.length === 0) {
+    ElMessage.warning('请选择要删除的记录')
+    return
+  }
+  ElMessageBox.confirm(
+    `确定删除选中的 ${selectedRows.value.length} 条生成记录吗？已生成的文件不会受影响。`,
+    '批量删除',
+    { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' }
+  )
+    .then(() => {
+      const ids = selectedRows.value.map((item) => item.recordId)
+      fetchDeleteCodegenRecord(ids).then(() => {
+        selectedRows.value = []
         refreshData()
       })
     })

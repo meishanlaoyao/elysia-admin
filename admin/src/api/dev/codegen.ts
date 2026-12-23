@@ -45,7 +45,7 @@ export function fetchWriteCodegen(data: Api.DevCodegen.GenerateParams, force = f
   return request.post<Api.DevCodegen.WriteResult>({
     url: '/api/dev/codegen/write',
     data: { ...data, force },
-    showSuccessMessage: true,
+    showSuccessMessage: false,
     showErrorMessage: true
   })
 }

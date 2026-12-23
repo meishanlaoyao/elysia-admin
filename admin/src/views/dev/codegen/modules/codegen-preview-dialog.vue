@@ -3,16 +3,8 @@
   <ElDialog v-model="dialogVisible" :title="`生成预览：${props.payload?.slug ?? ''}`" width="1200px" top="6vh" append-to-body
     :close-on-click-modal="false">
     <div v-loading="previewing" class="preview-body">
-      <!-- 顶部操作栏：左侧执行 SQL（仅开发环境），右侧主操作 -->
+      <!-- 顶部操作栏：主操作靠右 -->
       <div class="codegen-toolbar">
-        <div class="toolbar-group">
-          <ElTooltip v-if="props.payload?.mode === 'full' && previewFiles.length > 0"
-            content="依次执行 db:push（同步表结构）与菜单 SQL（插入菜单、按钮与角色授权），会直接修改数据库" placement="top">
-            <ElButton size="small" type="warning" plain :disabled="!sqlContent" @click="handleRunSql">
-              <ArtSvgIcon icon="ri:flashlight-line" class="mr-1" />执行 SQL（建表 + 菜单）
-            </ElButton>
-          </ElTooltip>
-        </div>
         <div class="toolbar-group">
           <ElButton size="small" :loading="previewing" @click="handlePreview">
             <ArtSvgIcon icon="ri:refresh-line" class="mr-1" />重新生成
@@ -103,7 +95,6 @@ import {
   fetchPreviewCodegen,
   fetchWriteCodegen,
   fetchDownloadCodegen,
-  fetchPushDb,
   fetchExecuteCodegenSql
 } from '@/api/dev/codegen'
 
@@ -328,25 +319,6 @@ async function handleWriteCommand(command: WriteCommand) {
     ElMessage.success('菜单 SQL 执行成功，刷新页面后可见新菜单')
   }
 }
-
-/**
- * 执行 SQL（建表 + 菜单）：确认后依次执行 db:push 与菜单 SQL
- * 1. 二次确认整体风险
- * 2. db:push 同步表结构，弹窗展示输出
- * 3. 执行菜单 SQL（插入菜单、按钮与角色授权）
- */
-async function handleRunSql() {
-  if (!sqlContent.value) return
-  await ElMessageBox.confirm(
-    '将依次执行 db:push（同步表结构到数据库）与菜单 SQL（插入菜单、按钮与角色授权），该操作会直接修改数据库。是否继续？',
-    '执行 SQL（建表 + 菜单）',
-    { confirmButtonText: '确认执行', cancelButtonText: '取消', type: 'warning' }
-  )
-  const pushResult = await fetchPushDb()
-  ElMessageBox.alert(pushResult.output || '执行完成', 'db:push 输出', { confirmButtonText: '知道了' })
-  await fetchExecuteCodegenSql(sqlContent.value)
-  ElMessage.success('菜单 SQL 执行成功，刷新页面后可见新菜单')
-}
 </script>
 
 <style scoped>
@@ -355,13 +327,14 @@ async function handleRunSql() {
   flex-direction: column;
   height: calc(88vh - 200px);
   min-height: 420px;
+  margin-top: -20px;
 }
 
-/* 顶部操作栏：左侧 SQL 执行（危险操作），右侧主操作 */
+/* 顶部操作栏：主操作靠右 */
 .codegen-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   flex-shrink: 0;
   margin-bottom: 12px;
 }
