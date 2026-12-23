@@ -277,3 +277,31 @@ async function loadUserMenuTree(userId: string) {
 export async function invalidateAdminMenuCache() {
     await Incr(CacheEnum.ADMIN_MENU_VER);
 };
+
+/**
+ * 获取可作为父级容器的顶级菜单选项（开发工具/代码生成向导使用）
+ * @returns 顶级启用菜单的 id / 标题 / 路径
+ */
+export async function GetTopMenuOptions(): Promise<Array<{
+    menuId: number;
+    title: string;
+    path: string;
+    icon: string | null;
+}>> {
+    const where = CreateQueryBuilder(systemMenuSchema)
+        .eq('delFlag', false)
+        .eq('status', true)
+        .build();
+    const menus = await FindAll(systemMenuSchema, where, {
+        orderByColumn: 'sort',
+        sortRule: 'asc',
+    });
+    return menus
+        .filter((menu) => menu.parentId == null || menu.parentId === 0)
+        .map((menu) => ({
+            menuId: menu.menuId,
+            title: menu.title || '',
+            path: menu.path || '',
+            icon: menu.icon ?? null,
+        }));
+};

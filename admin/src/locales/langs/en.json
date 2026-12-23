@@ -275,6 +275,7 @@
     "dev": {
       "title": "Development",
       "sql": "SQL Console",
+      "codegen": "Code Generator",
       "openapi": "OpenAPI"
     },
     "dashboard": {

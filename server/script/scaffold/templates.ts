@@ -1,18 +1,27 @@
 import type { ParsedSchema, SchemaField } from './schema-parser';
+import { searchControlOf, isMultiUpload, type UsageConfig } from './admin-templates';
 import {
     slugToModuleVarName,
     slugToPermissionPrefix,
     slugToUrlPath,
 } from './naming';
 
-function toDtoTsType(tsType: SchemaField['tsType']): 'string' | 'number' | 'boolean' {
-    if (tsType === 'number') return 'number';
-    if (tsType === 'boolean') return 'boolean';
+function toDtoTsType(field: SchemaField, usage?: UsageConfig): 'string' | 'number' | 'boolean' | 'string[]' {
+    if (isMultiUpload(field, usage) || (!usage && field.preset === 'files')) return 'string[]';
+    if (field.tsType === 'number') return 'number';
+    if (field.tsType === 'boolean') return 'boolean';
     return 'string';
 }
 
-function listDtoField(field: SchemaField): string {
+function listDtoField(field: SchemaField, usage?: UsageConfig): string {
     const desc = field.label;
+    const control = searchControlOf(field, usage);
+    if (control === 'daterange' || (control === 'select' && usage?.searchMultiple?.[field.name])) {
+        return `${field.name}: t.Optional(t.Union([t.String({ description: "${desc}" }), t.Array(t.String())]))`;
+    }
+    if (field.tsType === 'boolean' && control !== 'select') {
+        return `${field.name}: t.Optional(t.Boolean({ description: "${desc}" }))`;
+    }
     if (field.tsType === 'boolean') {
         return `${field.name}: t.Optional(t.Boolean({ description: "${desc}" }))`;
     }
@@ -28,17 +37,24 @@ function buildFieldLabelsBlock(schema: ParsedSchema): string {
     return `,\n    {\n${lines.join('\n')}\n    }`;
 }
 
-function buildFieldTypesBlock(schema: ParsedSchema): string {
+function buildFieldTypesBlock(schema: ParsedSchema, usage?: UsageConfig): string {
     if (schema.requiredFields.length === 0) return '';
     const lines = schema.requiredFields.map((name) => {
         const field = schema.businessFields.find((f) => f.name === name)!;
-        return `        ${name}: '${toDtoTsType(field.tsType)}',`;
+        return `        ${name}: '${toDtoTsType(field, usage)}',`;
     });
     return `,\n    {\n${lines.join('\n')}\n    }`;
 }
 
-function queryBuilderLine(field: SchemaField): string {
-    if (field.tsType === 'boolean') {
+function queryBuilderLine(field: SchemaField, usage?: UsageConfig): string {
+    const control = searchControlOf(field, usage);
+    if (control === 'daterange') {
+        return `.dateRange('${field.name}', Array.isArray(${field.name}) ? ${field.name}[0] : (typeof ${field.name} === 'string' ? ${field.name}.split(',')[0] : undefined), Array.isArray(${field.name}) ? ${field.name}[1] : (typeof ${field.name} === 'string' ? ${field.name}.split(',')[1] : undefined))`;
+    }
+    if (control === 'select' && usage?.searchMultiple?.[field.name]) {
+        return `.in('${field.name}', Array.isArray(${field.name}) ? ${field.name} : (${field.name} ? [${field.name}] : undefined))`;
+    }
+    if (control === 'select' || control === 'date' || field.tsType === 'boolean') {
         return `.eq('${field.name}', ${field.name})`;
     }
     return `.like('${field.name}', ${field.name})`;
@@ -54,6 +70,7 @@ export interface BackendTemplateContext {
     slug: string;
     tag: string;
     schema: ParsedSchema;
+    usage?: UsageConfig;
 }
 
 export function renderRoute(ctx: BackendTemplateContext): string {
@@ -85,9 +102,9 @@ export default ${moduleVar};
 export function renderDto(ctx: BackendTemplateContext): string {
     const { schema } = ctx;
     const required = schema.requiredFields.map((f) => `'${f}'`).join(', ');
-    const listFields = schema.listQueryFields.map(listDtoField).join(',\n        ');
+    const listFields = schema.listQueryFields.map((field) => listDtoField(field, ctx.usage)).join(',\n        ');
     const fieldLabelsBlock = buildFieldLabelsBlock(schema);
-    const fieldTypesBlock = buildFieldTypesBlock(schema);
+    const fieldTypesBlock = buildFieldTypesBlock(schema, ctx.usage);
 
     const listBlock = listFields
         ? `,\n    {\n        ${listFields},\n    }`
@@ -119,7 +136,7 @@ export function renderHandle(ctx: BackendTemplateContext): string {
         : 'ctx.params.id as string';
 
     const listDestructure = listQueryDestructuring(schema.listQueryFields);
-    const queryBuilderLines = schema.listQueryFields.map(queryBuilderLine).join('\n        ');
+    const queryBuilderLines = schema.listQueryFields.map((field) => queryBuilderLine(field, ctx.usage)).join('\n        ');
 
     return `import type { AppContext } from '@/types/app-context';
 import { BaseResultData } from '@/core/result';

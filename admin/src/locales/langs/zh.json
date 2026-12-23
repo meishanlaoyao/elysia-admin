@@ -275,6 +275,7 @@
     "dev": {
       "title": "开发模块",
       "sql": "SQL控制台",
+      "codegen": "代码生成",
       "openapi": "接口文档"
     },
     "dashboard": {

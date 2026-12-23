@@ -118,6 +118,30 @@ export async function remove(ctx: AppContext) {
     return BaseResultData.ok();
 };
 
+/**
+ * 获取启用角色选项（代码生成向导选择授权角色用）
+ * @returns 角色 id / 名称 / 编码
+ */
+export async function GetRoleOptions(): Promise<Array<{
+    roleId: number;
+    roleName: string;
+    roleCode: string;
+}>> {
+    const where = CreateQueryBuilder(systemRoleSchema)
+        .eq('delFlag', false)
+        .eq('status', true)
+        .build();
+    const list = await FindAll(systemRoleSchema, where, {
+        orderByColumn: 'sort',
+        sortRule: 'asc',
+    });
+    return list.map((item) => ({
+        roleId: item.roleId,
+        roleName: item.roleName || '',
+        roleCode: item.roleCode || '',
+    }));
+};
+
 // 获取用户角色IDs
 export async function GetUserRoleIds(userId: string): Promise<number[]> {
     if (!userId) return [];

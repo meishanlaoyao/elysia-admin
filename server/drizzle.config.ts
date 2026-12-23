@@ -10,7 +10,7 @@ export default defineConfig({
         port: 5432,
         user: "postgres",
         password: "123456",
-        database: "elysia-admin",
+        database: "ea_v2",
         ssl: false,
     }
 });

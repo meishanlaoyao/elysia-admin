@@ -169,3 +169,27 @@ export async function removeData(ctx: AppContext) {
     await SoftDeleteByKeys(systemDictDataSchema, 'dictCode', ctx);
     return BaseResultData.ok();
 };
+
+/**
+ * 获取全部启用字典类型（代码生成向导选择字段字典用）
+ * @returns 字典类型 id / 名称 / 编码
+ */
+export async function GetDictTypeOptions(): Promise<Array<{
+    dictId: number;
+    dictName: string;
+    dictType: string;
+}>> {
+    const where = CreateQueryBuilder(systemDictTypeSchema)
+        .eq('delFlag', false)
+        .eq('status', true)
+        .build();
+    const list = await FindAll(systemDictTypeSchema, where, {
+        orderByColumn: 'dictId',
+        sortRule: 'asc',
+    });
+    return list.map((item) => ({
+        dictId: item.dictId,
+        dictName: item.dictName || '',
+        dictType: item.dictType || '',
+    }));
+};

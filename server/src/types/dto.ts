@@ -102,7 +102,7 @@ export const ParseDateFields = (data: any) => {
  */
 const buildRequiredFieldSchema = (
     label: string,
-    tsType: 'string' | 'number' | 'boolean',
+    tsType: 'string' | 'number' | 'boolean' | 'string[]',
 ) => {
     const error = `${label}不能为空`;
     const description = label;
@@ -111,6 +111,8 @@ const buildRequiredFieldSchema = (
             return t.Number({ description, error });
         case 'boolean':
             return t.Boolean({ description, error });
+        case 'string[]':
+            return t.Array(t.String({ error: `${label}地址不合法` }), { minItems: 1, description, error });
         default:
             return t.String({ description, minLength: 1, error });
     }
@@ -133,7 +135,7 @@ export const CrudDto = {
         selectSchema: any,
         requiredFields: string[],
         fieldLabels?: Record<string, string>,
-        fieldTypes?: Record<string, 'string' | 'number' | 'boolean'>,
+        fieldTypes?: Record<string, 'string' | 'number' | 'boolean' | 'string[]'>,
     ) => {
         const allOptional = t.Partial(insertSchema);
 

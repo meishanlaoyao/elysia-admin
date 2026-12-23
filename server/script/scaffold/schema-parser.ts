@@ -11,6 +11,38 @@ export interface SchemaField {
     isPrimaryKey: boolean;
     isNotNull: boolean;
     label: string;
+    schemaDefault?: string;
+    /** 向导预设 key；files 表示文件列表 */
+    preset?: string;
+}
+
+/** BaseSchema 公共字段（向导步骤4 / 用途过滤共用） */
+export const BASE_USAGE_FIELDS: SchemaField[] = [
+    { name: 'createTime', label: '创建时间', tsType: 'Date', drizzleType: 'timestamp', isPrimaryKey: false, isNotNull: false },
+    { name: 'createBy', label: '创建人ID', tsType: 'string', drizzleType: 'varchar', isPrimaryKey: false, isNotNull: false },
+    { name: 'updateTime', label: '更新时间', tsType: 'Date', drizzleType: 'timestamp', isPrimaryKey: false, isNotNull: false },
+    { name: 'updateBy', label: '更新人ID', tsType: 'string', drizzleType: 'varchar', isPrimaryKey: false, isNotNull: false },
+    { name: 'remark', label: '备注', tsType: 'string', drizzleType: 'varchar', isPrimaryKey: false, isNotNull: false },
+];
+
+/** 列表搜索支持：字符串 / 布尔 / 日期；排除 files 与 JSON */
+export function isSearchableField(field: SchemaField): boolean {
+    if (field.preset === 'files') return false;
+    if (field.drizzleType === 'json' || field.drizzleType === 'jsonb') return false;
+    if (field.drizzleType === 'time') return false;
+    return field.tsType === 'string' || field.tsType === 'boolean' || field.tsType === 'Date' || field.drizzleType === 'date' || field.drizzleType === 'timestamp';
+}
+
+/** 主键 + 业务字段 + 公共字段，供用途配置解析 */
+export function usageFieldPool(parsed: ParsedSchema): SchemaField[] {
+    const names = new Set<string>();
+    const pool: SchemaField[] = [];
+    for (const field of [parsed.pkField, ...parsed.businessFields, ...BASE_USAGE_FIELDS]) {
+        if (names.has(field.name)) continue;
+        names.add(field.name);
+        pool.push(field);
+    }
+    return pool;
 }
 
 export interface ParsedSchema {
@@ -29,16 +61,25 @@ const DRIZZLE_TYPE_MAP: Record<string, FieldTsType> = {
     bigserial: 'number',
     bigint: 'number',
     integer: 'number',
+    smallint: 'number',
     numeric: 'number',
+    decimal: 'number',
+    real: 'number',
+    doublePrecision: 'number',
     serial: 'number',
     uuid: 'string',
     varchar: 'string',
+    char: 'string',
     text: 'string',
+    json: 'string',
+    jsonb: 'string',
+    date: 'string',
+    time: 'string',
     boolean: 'boolean',
     timestamp: 'Date',
 };
 
-const FIELD_LINE_RE = /^\s*(\w+):\s*(bigserial|uuid|varchar|boolean|bigint|integer|numeric|serial|text|timestamp)\(/;
+const FIELD_LINE_RE = /^\s*(\w+):\s*(doublePrecision|bigserial|smallint|timestamp|boolean|integer|numeric|decimal|varchar|serial|bigint|jsonb|uuid|char|text|json|date|time|real)\(/;
 
 function drizzleToTsType(drizzleType: string, isPrimaryKey: boolean, fieldName: string): FieldTsType {
     if (drizzleType === 'varchar' && isPrimaryKey) return 'string';
@@ -64,6 +105,17 @@ function extractMainPgTableBody(content: string): string {
     throw new Error('pgTable 字段块未闭合');
 }
 
+function extractDefaultValue(line: string): string | undefined {
+    if (/\.defaultNow\(\)/.test(line)) return 'now';
+    const strMatch = line.match(/\.default\(\s*'((?:\\'|[^'])*)'\s*\)/);
+    if (strMatch) return strMatch[1].replace(/\\'/g, "'");
+    const litMatch = line.match(/\.default\(\s*(true|false|-?\d+(?:\.\d+)?)\s*\)/);
+    if (litMatch) return litMatch[1];
+    const jsonMatch = line.match(/\.default\(\s*(\{.*\}|\[.*\])\s*\)/);
+    if (jsonMatch) return jsonMatch[1];
+    return undefined;
+}
+
 function parseFields(tableBody: string): SchemaField[] {
     const fields: SchemaField[] = [];
     const lines = tableBody.split('\n');
@@ -84,6 +136,7 @@ function parseFields(tableBody: string): SchemaField[] {
             isPrimaryKey,
             isNotNull,
             label,
+            schemaDefault: extractDefaultValue(line),
             tsType: drizzleToTsType(drizzleType, isPrimaryKey, name),
         });
     }
@@ -123,7 +176,7 @@ export function parseSchemaFile(schemaFilePath: string, schemaImportPath: string
     const businessFields = allFields.filter((f) => !f.isPrimaryKey && !isBaseSchemaField(f.name));
     const requiredFields = businessFields.filter((f) => f.isNotNull).map((f) => f.name);
     const listQueryFields = businessFields.filter((f) =>
-        f.drizzleType === 'varchar' || f.drizzleType === 'text' || f.drizzleType === 'boolean'
+        f.drizzleType === 'varchar' || f.drizzleType === 'char' || f.drizzleType === 'text' || f.drizzleType === 'uuid' || f.drizzleType === 'boolean'
     );
     const formFields = businessFields.filter((f) => f.name !== 'password');
 
