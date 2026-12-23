@@ -1,4 +1,4 @@
-<!-- 代码生成向导弹窗：新增 / 编辑 / 预览 三种模式复用；各步骤拆分至 codegen-step-*.vue，预览交付拆分至 codegen-preview-dialog.vue -->
+<!-- 代码生成向导弹窗：新增 / 编辑保存配置 -->
 <template>
   <ElDialog v-model="dialogVisible" :title="dialogTitle" width="1480px" top="6vh" :close-on-click-modal="false">
     <!-- 步骤条（自定义：圆点 + 连接线，已完成步骤可点击回跳；Schema 模式自动隐藏菜单配置） -->
@@ -30,21 +30,17 @@
         <div class="codegen-footer__btns">
           <ElButton :disabled="step === 0" @click="step -= 1">上一步</ElButton>
           <ElButton v-if="step < wizardSteps.length - 1" type="primary" @click="handleNext">下一步</ElButton>
-          <ElButton v-else type="primary" @click="openPreview">生成预览</ElButton>
+          <ElButton v-else type="primary" :loading="saving" @click="handleSave">保存</ElButton>
         </div>
       </div>
     </template>
   </ElDialog>
-
-  <!-- 预览交付弹窗（独立于向导，可反复生成 / 下载 / 写入） -->
-  <CodegenPreviewDialog v-model:visible="previewVisible" :payload="previewPayload" @success="emit('success')" />
 </template>
 
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
 import ArtSvgIcon from '@/components/core/base/art-svg-icon/index.vue'
-import { fetchGetCodegenSchemas, fetchGetCodegenSchema, fetchGetCodegenMeta, fetchGetCodegenRecord } from '@/api/dev/codegen'
-import CodegenPreviewDialog from './codegen-preview-dialog.vue'
+import { fetchGetCodegenSchemas, fetchGetCodegenSchema, fetchGetCodegenMeta, fetchGetCodegenRecord, fetchSaveCodegenRecord } from '@/api/dev/codegen'
 import CodegenStepMode from './codegen-step-mode.vue'
 import CodegenStepMenu from './codegen-step-menu.vue'
 import CodegenStepTable from './codegen-step-table.vue'
@@ -55,6 +51,7 @@ import {
   defaultFormControl,
   defaultSearchControl,
   defaultUploadLimit,
+  isMultiUploadField,
   defaultUsageToggle,
   derivePkName,
   validateDefaultValue,
@@ -66,7 +63,7 @@ import {
 
 interface Props {
   visible: boolean
-  type: 'add' | 'edit' | 'preview'
+  type: 'add' | 'edit'
   record?: Api.DevCodegen.RecordItem
 }
 
@@ -84,8 +81,7 @@ const dialogVisible = computed({
 })
 const dialogTitle = computed(() => {
   if (props.type === 'add') return '新增生成'
-  if (props.type === 'edit') return `编辑配置：${props.record?.slug ?? ''}`
-  return `预览：${props.record?.slug ?? ''}`
+  return `编辑配置：${props.record?.slug ?? ''}`
 })
 
 /** 仅生成 Schema 时无需菜单配置，步骤条动态剔除该步骤 */
@@ -111,16 +107,13 @@ function goStep(i: number) {
 }
 
 const initializing = ref(false)
+const saving = ref(false)
 const step = ref(0)
 const schemaList = ref<string[]>([])
 const schemaFields = ref<Api.DevCodegen.SchemaFieldInfo[]>([])
 const meta = reactive<Api.DevCodegen.Meta>({ parentMenus: [], dictTypes: [], roles: [] })
 const menuStepRef = ref<{ validate: () => Promise<void> }>()
 const metaLoaded = ref(false)
-
-/** 预览交付弹窗（独立组件） */
-const previewVisible = ref(false)
-const previewPayload = ref<Api.DevCodegen.GenerateParams>()
 
 const form = reactive<CodegenWizardForm>({
   mode: 'full',
@@ -150,7 +143,6 @@ function syncUsage() {
     if (!usageState[field.name]) usageState[field.name] = defaultUsageToggle(field)
     const state = usageState[field.name]
     if (!state) continue
-    if (!field.searchSupported) state.search = false
     if (field.formLocked) {
       state.create = false
       state.edit = false
@@ -159,9 +151,11 @@ function syncUsage() {
       state.formDefault = field.schemaDefault.trim()
     }
     if (!state.control) state.control = defaultFormControl(field, state.dict)
+    if (!field.searchSupported || state.control === 'upload') state.search = false
     if (!state.searchControl) state.searchControl = defaultSearchControl(field, state.dict)
     if (state.searchMultiple == null) state.searchMultiple = false
-    if (!state.uploadLimit) state.uploadLimit = defaultUploadLimit(field)
+    if (!isMultiUploadField(field)) state.uploadLimit = 1
+    else if (!state.uploadLimit) state.uploadLimit = defaultUploadLimit(field)
   }
 }
 
@@ -194,7 +188,7 @@ function buildPayload(): Api.DevCodegen.GenerateParams {
   for (const field of businessFields.value) {
     const state = usageState[field.name]
     if (!state) continue
-    if (state.search) usage.search.push(field.name)
+    if (state.search && state.control !== 'upload') usage.search.push(field.name)
     if (state.table) usage.table.push(field.name)
     if (state.create) usage.create.push(field.name)
     if (state.edit) usage.edit.push(field.name)
@@ -204,7 +198,9 @@ function buildPayload(): Api.DevCodegen.GenerateParams {
     if (state.control && usage.controls) usage.controls[field.name] = state.control
     if (state.search && state.searchControl && usage.searchControls) usage.searchControls[field.name] = state.searchControl
     if (state.search && state.searchControl === 'select' && usage.searchMultiple) usage.searchMultiple[field.name] = !!state.searchMultiple
-    if (state.control === 'upload' && usage.uploadLimits) usage.uploadLimits[field.name] = state.uploadLimit || 1
+    if (state.control === 'upload' && usage.uploadLimits) {
+      usage.uploadLimits[field.name] = isMultiUploadField(field) ? (state.uploadLimit || 1) : 1
+    }
   }
   return {
     mode: form.mode,
@@ -253,7 +249,7 @@ async function handleNext() {
   step.value = Math.min(step.value + 1, wizardSteps.value.length - 1)
 }
 
-/** 最后一步：构建参数并打开独立的预览交付弹窗 */
+/** 校验字段用途中的表单默认值 */
 function validateUsageDefaults(): string | null {
   for (const field of businessFields.value) {
     const state = usageState[field.name]
@@ -264,14 +260,23 @@ function validateUsageDefaults(): string | null {
   return null
 }
 
-function openPreview() {
+/** 最后一步：校验默认值后保存配置 */
+async function handleSave() {
   const error = validateUsageDefaults()
   if (error) {
     ElMessage.warning(error)
     return
   }
-  previewPayload.value = buildPayload()
-  previewVisible.value = true
+  saving.value = true
+  try {
+    await fetchSaveCodegenRecord(buildPayload())
+    emit('success')
+    dialogVisible.value = false
+  } catch {
+    /* 错误提示由 http 层统一处理 */
+  } finally {
+    saving.value = false
+  }
 }
 
 /** 首次打开时加载元数据（菜单 / 角色 / 字典 / Schema 列表） */
@@ -308,10 +313,11 @@ function resetForm() {
   })
   for (const key of Object.keys(usageState)) delete usageState[key]
   schemaFields.value = []
+  saving.value = false
   step.value = 0
 }
 
-/** 把记录配置回填到向导（编辑 / 预览） */
+/** 把记录配置回填到向导（编辑） */
 async function applyRecordToForm(detail: Api.DevCodegen.RecordItem) {
   form.mode = detail.mode ?? 'full'
   form.slug = detail.slug
@@ -372,19 +378,12 @@ watch(
         const detail = await fetchGetCodegenRecord(props.record.recordId)
         await applyRecordToForm(detail)
         step.value = 0
-        // 预览模式：回填完成后直接打开预览交付弹窗
-        if (props.type === 'preview') openPreview()
       }
     } finally {
       initializing.value = false
     }
   }
 )
-
-/** 预览模式下，预览弹窗关闭时联动关闭向导（保持单一入口体验） */
-watch(previewVisible, (v) => {
-  if (!v && props.type === 'preview') dialogVisible.value = false
-})
 
 /** 切换生成模式后步骤数变化时，钳制当前步骤避免越界 */
 watch(wizardSteps, () => {

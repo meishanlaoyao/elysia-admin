@@ -35,13 +35,20 @@ export interface UsageConfig {
     uploadLimits?: Record<string, number>;
 };
 
+/** 字符串列只能存 1 个文件地址；json / jsonb 才允许数量上限 */
+function canStoreMultiUpload(field: SchemaField): boolean {
+    return field.preset === 'files' || field.drizzleType === 'json' || field.drizzleType === 'jsonb';
+}
+
 export function uploadLimitOf(field: SchemaField, usage?: UsageConfig): number {
+    if (!canStoreMultiUpload(field)) return 1;
     const limit = usage?.uploadLimits?.[field.name];
     if (limit && limit >= 1) return limit;
-    return field.preset === 'files' ? 9 : 1;
+    return field.preset === 'files' || field.drizzleType === 'json' || field.drizzleType === 'jsonb' ? 9 : 1;
 }
 
 export function isMultiUpload(field: SchemaField, usage?: UsageConfig): boolean {
+    if (!canStoreMultiUpload(field)) return false;
     const control = usage?.controls?.[field.name];
     const isUpload = control === 'upload' || (!control && field.preset === 'files');
     return isUpload && uploadLimitOf(field, usage) > 1;

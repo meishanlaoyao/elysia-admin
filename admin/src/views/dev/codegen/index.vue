@@ -1,4 +1,4 @@
-<!-- 代码生成记录（仅开发环境），新增/编辑/预览均在弹窗中完成 -->
+<!-- 代码生成记录（仅开发环境）：新增/编辑打开配置向导，预览打开生成预览弹窗 -->
 <template>
   <div class="codegen-page art-full-height">
     <CodegenSearch v-model="searchForm" @search="handleSearch" @reset="resetSearchParams" />
@@ -21,6 +21,7 @@
     </ElCard>
 
     <CodegenDialog v-model:visible="dialogVisible" :type="dialogType" :record="currentRecord" @success="refreshData" />
+    <CodegenPreviewDialog v-model:visible="previewVisible" :payload="previewPayload" @success="refreshData" />
   </div>
 </template>
 
@@ -30,18 +31,22 @@ import { ElMessage, ElMessageBox, ElTag } from 'element-plus'
 import ArtButtonTable from '@/components/core/forms/art-button-table/index.vue'
 import ArtSvgIcon from '@/components/core/base/art-svg-icon/index.vue'
 import { useTable } from '@/hooks/core/useTable'
-import { fetchGetCodegenRecords, fetchDeleteCodegenRecord } from '@/api/dev/codegen'
+import { fetchGetCodegenRecords, fetchGetCodegenRecord, fetchDeleteCodegenRecord } from '@/api/dev/codegen'
 import CodegenSearch from './modules/codegen-search.vue'
 import CodegenDialog from './modules/codegen-dialog.vue'
+import CodegenPreviewDialog from './modules/codegen-preview-dialog.vue'
+import { recordToGenerateParams } from './modules/codegen-shared'
 
 defineOptions({ name: 'DevCodegen' })
 
 type RecordItem = Api.DevCodegen.RecordItem
-type DialogType = 'add' | 'edit' | 'preview'
+type DialogType = 'add' | 'edit'
 
 const dialogVisible = ref(false)
 const dialogType = ref<DialogType>('add')
 const currentRecord = ref<RecordItem>()
+const previewVisible = ref(false)
+const previewPayload = ref<Api.DevCodegen.GenerateParams>()
 
 const searchForm = ref<Api.DevCodegen.RecordSearchParams>({})
 
@@ -93,11 +98,11 @@ const {
       {
         prop: 'operation',
         label: '操作',
-        width: 120,
+        width: 160,
         fixed: 'right',
         formatter: (row: RecordItem) =>
           h('div', { class: 'op-cell' }, [
-            h(ArtButtonTable, { type: 'view', onClick: () => showDialog('preview', row) }),
+            h(ArtButtonTable, { type: 'view', onClick: () => showPreview(row) }),
             h(ArtButtonTable, { type: 'edit', onClick: () => showDialog('edit', row) }),
             h(ArtButtonTable, { type: 'delete', onClick: () => deleteRecord(row) })
           ])
@@ -117,6 +122,17 @@ const showDialog = (type: DialogType, row?: RecordItem): void => {
   nextTick(() => {
     dialogVisible.value = true
   })
+}
+
+/** 预览按钮：按记录配置直接打开生成预览弹窗 */
+const showPreview = async (row: RecordItem): Promise<void> => {
+  try {
+    const detail = await fetchGetCodegenRecord(row.recordId)
+    previewPayload.value = recordToGenerateParams(detail)
+    previewVisible.value = true
+  } catch {
+    /* 错误提示由 http 层统一处理 */
+  }
 }
 
 const deleteRecord = (row: RecordItem): void => {

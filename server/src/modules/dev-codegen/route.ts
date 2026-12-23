@@ -11,6 +11,7 @@ import {
     executeSql,
     findRecords,
     findOneRecord,
+    saveRecord,
     updateRecord,
     removeRecord,
 } from './handle';
@@ -85,6 +86,13 @@ const DevCodegenModule: IRouteModule = {
             summary: '生成记录详情',
             dto: RecordIdDto,
             handle: findOneRecord,
+        },
+        {
+            url: '/dev/codegen/record',
+            method: 'post',
+            summary: '保存生成记录',
+            dto: GenerateDto,
+            handle: saveRecord,
         },
         {
             url: '/dev/codegen/record',

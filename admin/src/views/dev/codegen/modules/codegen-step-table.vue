@@ -20,20 +20,33 @@
         <span class="codegen-file-path">
           表：{{ snakeName }} · 主键：{{ pkDisplay }}（bigserial）
         </span>
-        <ElButton size="small" type="primary" @click="addField">添加字段</ElButton>
+        <div class="codegen-file-bar__actions">
+          <ElButton size="small" plain class="codegen-file-bar__btn" @click="openBatchPreset">
+            <ArtSvgIcon icon="ri:file-list-3-line" class="codegen-file-bar__btn-icon" />
+            批量添加
+          </ElButton>
+          <ElButton size="small" type="primary" class="codegen-file-bar__btn" @click="addField">
+            <ArtSvgIcon icon="ri:add-line" class="codegen-file-bar__btn-icon" />
+            添加字段
+          </ElButton>
+        </div>
       </div>
+      <CodegenBatchPresetDialog v-model:visible="batchVisible" :pk-name="pkDisplay" :menu-type="form.menuType"
+        :used-names="usedFieldNames" @confirm="onBatchConfirm" />
       <ElTable :data="designerRows" border size="small" class="codegen-field-table" :row-class-name="designerRowClass">
         <ElTableColumn label="预设组合" min-width="150">
           <template #default="{ row }">
             <span v-if="row.locked || row.isPk" class="field-dash">—</span>
             <ElSelect v-else v-model="row.preset" size="small" clearable filterable placeholder="自定义"
               popper-class="codegen-preset-popper" @change="(val: string) => applyPreset(row, val || '')">
-              <ElOption v-for="item in FIELD_PRESETS" :key="item.value" :label="item.label" :value="item.value">
-                <div class="preset-option">
-                  <span class="preset-option__title">{{ item.label }}</span>
-                  <span class="preset-option__desc">{{ item.desc }}</span>
-                </div>
-              </ElOption>
+              <ElOptionGroup v-for="group in GROUPED_FIELD_PRESETS" :key="group.value" :label="group.label">
+                <ElOption v-for="item in group.items" :key="item.value" :label="item.label" :value="item.value">
+                  <div class="preset-option">
+                    <span class="preset-option__title">{{ item.label }}</span>
+                    <span class="preset-option__desc">{{ item.desc }}</span>
+                  </div>
+                </ElOption>
+              </ElOptionGroup>
             </ElSelect>
           </template>
         </ElTableColumn>
@@ -169,11 +182,13 @@
 
 <script setup lang="ts">
 import ArtSvgIcon from '@/components/core/base/art-svg-icon/index.vue'
+import CodegenBatchPresetDialog from './codegen-batch-preset-dialog.vue'
 import {
   BASE_FIELD_NAMES,
   BASE_FIELD_ROWS,
   FIELD_PRESETS,
   FIELD_TYPE_GROUPS,
+  GROUPED_FIELD_PRESETS,
   defaultPlaceholder,
   derivePkName,
   isDecimalType,
@@ -313,6 +328,22 @@ function addField() {
     schemaDefault: '',
     required: false
   })
+}
+
+const batchVisible = ref(false)
+
+/** 已有业务字段名（批量添加时避免重名） */
+const usedFieldNames = computed(() =>
+  (props.form.tableConfig?.fields ?? []).map((item) => item.name).filter(Boolean)
+)
+
+function openBatchPreset() {
+  batchVisible.value = true
+}
+
+/** 批量添加回调：追加预设生成的业务字段 */
+function onBatchConfirm(fields: Api.DevCodegen.FieldConfig[]) {
+  props.form.tableConfig?.fields.push(...fields)
 }
 
 /** 删除业务字段行（按行对象定位，锁定行不参与） */
@@ -495,6 +526,21 @@ function removeField(row: Api.DevCodegen.FieldConfig) {
   color: var(--el-text-color-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.codegen-file-bar__actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.codegen-file-bar__btn {
+  font-weight: 500;
+}
+
+.codegen-file-bar__btn-icon {
+  margin-right: 4px;
+  font-size: 14px;
 }
 </style>
 

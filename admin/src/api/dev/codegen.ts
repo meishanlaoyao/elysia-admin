@@ -39,12 +39,12 @@ export function fetchPreviewCodegen(data: Api.DevCodegen.GenerateParams) {
 }
 
 /**
- * 写入生成代码（目标已存在时后端拒绝覆盖；成功后自动保存生成记录）
+ * 写入生成代码（force=true 时强制覆盖已存在的同名目标文件；成功后自动保存生成记录）
  */
-export function fetchWriteCodegen(data: Api.DevCodegen.GenerateParams) {
+export function fetchWriteCodegen(data: Api.DevCodegen.GenerateParams, force = false) {
   return request.post<Api.DevCodegen.WriteResult>({
     url: '/api/dev/codegen/write',
-    data,
+    data: { ...data, force },
     showSuccessMessage: true,
     showErrorMessage: true
   })
@@ -99,6 +99,18 @@ export function fetchGetCodegenRecords(params: Api.DevCodegen.RecordSearchParams
 export function fetchGetCodegenRecord(id: number) {
   return request.get<Api.DevCodegen.RecordItem>({
     url: `/api/dev/codegen/record/${id}`
+  })
+}
+
+/**
+ * 保存生成记录（仅落库配置，不写文件）
+ */
+export function fetchSaveCodegenRecord(data: Api.DevCodegen.GenerateParams) {
+  return request.post({
+    url: '/api/dev/codegen/record',
+    data,
+    showSuccessMessage: true,
+    showErrorMessage: true
   })
 }
 

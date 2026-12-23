@@ -25,12 +25,12 @@ export const BASE_USAGE_FIELDS: SchemaField[] = [
     { name: 'remark', label: '备注', tsType: 'string', drizzleType: 'varchar', isPrimaryKey: false, isNotNull: false },
 ];
 
-/** 列表搜索支持：字符串 / 布尔 / 日期；排除 files 与 JSON */
+/** 列表搜索支持：字符串 / 布尔 / 日期 / 数字（数字走 eq 精确匹配）；排除 files 与 JSON */
 export function isSearchableField(field: SchemaField): boolean {
     if (field.preset === 'files') return false;
     if (field.drizzleType === 'json' || field.drizzleType === 'jsonb') return false;
     if (field.drizzleType === 'time') return false;
-    return field.tsType === 'string' || field.tsType === 'boolean' || field.tsType === 'Date' || field.drizzleType === 'date' || field.drizzleType === 'timestamp';
+    return field.tsType === 'string' || field.tsType === 'boolean' || field.tsType === 'Date' || field.tsType === 'number' || field.drizzleType === 'date' || field.drizzleType === 'timestamp';
 }
 
 /** 主键 + 业务字段 + 公共字段，供用途配置解析 */

@@ -87,7 +87,7 @@ export function renderTreeHandle(ctx: { slug: string; tag: string; schema: Parse
             if (control === 'select' && ctx.usage?.searchMultiple?.[f.name]) {
                 return `.in('${f.name}', Array.isArray(${f.name}) ? ${f.name} : (${f.name} ? [${f.name}] : undefined))`;
             }
-            if (control === 'select' || control === 'date' || f.tsType === 'boolean') return `.eq('${f.name}', ${f.name})`;
+            if (control === 'select' || control === 'date' || f.tsType === 'boolean' || f.tsType === 'number') return `.eq('${f.name}', ${f.name})`;
             return `.like('${f.name}', ${f.name})`;
         })
         .join('\n        ');

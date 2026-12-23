@@ -14,30 +14,30 @@
         </template>
       </ElTableColumn>
       <ElTableColumn prop="label" label="注释" min-width="140" />
-      <ElTableColumn label="表单控件" min-width="140">
+      <ElTableColumn label="表单控件" min-width="170">
         <template #default="{ row }">
-          <div class="stack-cell">
-            <ElSelect v-model="usageState[row.name].control" size="small"
-              :disabled="row.formLocked || (!usageState[row.name].create && !usageState[row.name].edit)">
-              <ElOption v-for="item in FORM_CONTROL_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
+          <div class="inline-cell">
+            <ElSelect v-model="usageState[row.name].control" size="small" class="grow"
+              :disabled="row.formLocked || (!usageState[row.name].create && !usageState[row.name].edit)"
+              @change="(val: string) => onControlChange(row.name, val)">
+              <ElOption v-for="item in FORM_CONTROL_OPTIONS" :key="item.value" :label="item.label"
+                :value="item.value" />
             </ElSelect>
-            <ElInputNumber v-if="usageState[row.name].control === 'upload'" v-model="usageState[row.name].uploadLimit"
-              size="small" :min="1" :max="20" controls-position="right" class="upload-limit"
+            <ElInputNumber v-if="usageState[row.name].control === 'upload' && isMultiUploadField(row)"
+              v-model="usageState[row.name].uploadLimit" size="small" :min="1" :max="20" controls-position="right"
+              class="upload-limit"
               :disabled="row.formLocked || (!usageState[row.name].create && !usageState[row.name].edit)" />
           </div>
         </template>
       </ElTableColumn>
-      <ElTableColumn label="搜索" min-width="140" align="center">
+      <ElTableColumn label="搜索" min-width="150">
         <template #default="{ row }">
-          <div class="stack-cell">
-            <ElSwitch v-model="usageState[row.name].search" size="small" :disabled="!row.searchSupported" />
-            <ElSelect v-if="row.searchSupported && usageState[row.name].search"
-              v-model="usageState[row.name].searchControl" size="small">
-              <ElOption v-for="item in SEARCH_CONTROL_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
-            </ElSelect>
-            <ElCheckbox v-if="row.searchSupported && usageState[row.name].search && usageState[row.name].searchControl === 'select'"
-              v-model="usageState[row.name].searchMultiple" size="small">多选</ElCheckbox>
-          </div>
+          <ElSelect :model-value="searchModeOf(row)" size="small"
+            :disabled="!row.searchSupported || usageState[row.name].control === 'upload'"
+            @update:model-value="(val: string) => onSearchModeChange(row, val)">
+            <ElOption label="不搜索" value="off" />
+            <ElOption v-for="item in SEARCH_MODE_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
+          </ElSelect>
         </template>
       </ElTableColumn>
       <ElTableColumn label="表格" min-width="80" align="center">
@@ -64,8 +64,7 @@
       <ElTableColumn label="绑定字典" min-width="140">
         <template #default="{ row }">
           <ElSelect v-model="usageState[row.name].dict" size="small" clearable filterable placeholder="不绑定"
-            :disabled="row.formLocked || row.kind === 'base'"
-            @change="(val: string) => onDictChange(row.name, val)">
+            :disabled="row.formLocked || row.kind === 'base'" @change="(val: string) => onDictChange(row.name, val)">
             <ElOption v-for="item in dictTypes" :key="item.dictType" :label="`${item.dictName}（${item.dictType}）`"
               :value="item.dictType" />
           </ElSelect>
@@ -79,16 +78,58 @@
 import {
   defaultPlaceholder,
   FORM_CONTROL_OPTIONS,
-  SEARCH_CONTROL_OPTIONS,
+  isMultiUploadField,
   type BusinessFieldRow,
   type UsageToggle
 } from './codegen-shared'
+
+/** 搜索列下拉选项：「off = 不搜索」，selectMultiple 为 UI 层合并项（映射到 searchControl=select + searchMultiple） */
+const SEARCH_MODE_OPTIONS = [
+  { value: 'input', label: '输入框' },
+  { value: 'select', label: '下拉选择' },
+  { value: 'selectMultiple', label: '下拉多选' },
+  { value: 'date', label: '日期选择' },
+  { value: 'daterange', label: '日期范围' }
+] as const
 
 const props = defineProps<{
   businessFields: BusinessFieldRow[]
   usageState: Record<string, UsageToggle>
   dictTypes: Api.DevCodegen.DictTypeOption[]
 }>()
+
+/** 读取：usageState → 搜索列下拉当前值；上传控件固定不搜索 */
+function searchModeOf(row: BusinessFieldRow): string {
+  const state = props.usageState[row.name]
+  if (!state || !state.search || state.control === 'upload') return 'off'
+  if (state.searchControl === 'select' && state.searchMultiple) return 'selectMultiple'
+  return state.searchControl
+}
+
+/** 表单控件切到上传时关闭搜索 */
+function onControlChange(name: string, val: string) {
+  const state = props.usageState[name]
+  if (!state || val !== 'upload') return
+  state.search = false
+}
+
+/** 写入：搜索列下拉选择 → usageState（off 关闭搜索，其余开启并写入控件类型） */
+function onSearchModeChange(row: BusinessFieldRow, val: string) {
+  const state = props.usageState[row.name]
+  if (!state) return
+  if (val === 'off') {
+    state.search = false
+    return
+  }
+  state.search = true
+  if (val === 'selectMultiple') {
+    state.searchControl = 'select'
+    state.searchMultiple = true
+  } else {
+    state.searchControl = val
+    if (val !== 'select') state.searchMultiple = false
+  }
+}
 
 function onDictChange(name: string, dict: string) {
   const state = props.usageState[name]
@@ -121,18 +162,19 @@ function onDictChange(name: string, dict: string) {
 }
 
 .field-name-cell,
-.stack-cell {
+.inline-cell {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.stack-cell {
-  flex-direction: column;
-  align-items: stretch;
+.inline-cell .grow {
+  flex: 1;
+  min-width: 0;
 }
 
 .upload-limit {
-  width: 100%;
+  width: 76px;
+  flex-shrink: 0;
 }
 </style>

@@ -156,6 +156,11 @@ export const GenerateDto = {
             description: '字段字典绑定',
             error: '字段字典绑定格式错误',
         })),
+        /** 强制覆盖已存在的同名目标文件（写入接口使用） */
+        force: t.Optional(t.Boolean({
+            description: '强制覆盖已存在文件',
+            error: '强制覆盖参数不合法',
+        })),
     }),
 };
 

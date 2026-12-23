@@ -313,45 +313,71 @@ export async function getMeta() {
 };
 
 /**
+ * 按 slug 保存/更新生成记录（同 slug 未软删则更新，否则新增）
+ * 1. 查询未软删的同 slug 记录
+ * 2. 已存在则更新配置，否则插入新记录
+ * @param payload 生成参数
+ * @param userId 当前用户
+ */
+async function upsertRecord(payload: CodegenPayload, userId?: string) {
+    const where = CreateQueryBuilder(devCodegenRecordSchema)
+        .eq('slug', payload.slug)
+        .eq('delFlag', false)
+        .build();
+    const existing = await FindAll(devCodegenRecordSchema, where);
+    const data = {
+        slug: payload.slug,
+        tag: payload.tag ?? null,
+        mode: payload.mode,
+        menuType: payload.menuType ?? 'list',
+        parentPath: payload.parentPath ?? null,
+        icon: payload.icon ?? null,
+        roleCodes: payload.roleCodes ?? [],
+        tableConfig: payload.tableConfig ?? null,
+        usageConfig: payload.usage ?? null,
+        dictFields: payload.dictFields ?? {},
+        updateTime: new Date(),
+        ...(userId ? { updateBy: userId } : {}),
+    };
+    if (existing.length > 0) {
+        await UpdateByKey(devCodegenRecordSchema, 'recordId', null, {
+            ...data,
+            recordId: existing[0].recordId,
+        });
+        return;
+    };
+    await InsertOne(devCodegenRecordSchema, null, {
+        ...data,
+        ...(userId ? { createBy: userId } : {}),
+    });
+};
+
+/**
  * 写入项目成功后保存/更新生成记录（同 slug 未软删则更新）
  * @param payload 生成参数
  * @param userId 当前用户
  */
 async function saveRecordOnWrite(payload: CodegenPayload, userId?: string) {
     try {
-        const where = CreateQueryBuilder(devCodegenRecordSchema)
-            .eq('slug', payload.slug)
-            .eq('delFlag', false)
-            .build();
-        const existing = await FindAll(devCodegenRecordSchema, where);
-        const data = {
-            slug: payload.slug,
-            tag: payload.tag ?? null,
-            mode: payload.mode,
-            menuType: payload.menuType ?? 'list',
-            parentPath: payload.parentPath ?? null,
-            icon: payload.icon ?? null,
-            roleCodes: payload.roleCodes ?? [],
-            tableConfig: payload.tableConfig ?? null,
-            usageConfig: payload.usage ?? null,
-            dictFields: payload.dictFields ?? {},
-            updateTime: new Date(),
-            ...(userId ? { updateBy: userId } : {}),
-        };
-        if (existing.length > 0) {
-            await UpdateByKey(devCodegenRecordSchema, 'recordId', null, {
-                ...data,
-                recordId: existing[0].recordId,
-            });
-        } else {
-            await InsertOne(devCodegenRecordSchema, null, {
-                ...data,
-                ...(userId ? { createBy: userId } : {}),
-            });
-        };
+        await upsertRecord(payload, userId);
     } catch (error: unknown) {
         // 记录保存失败不阻断写入流程
         logServerError('dev-codegen/saveRecordOnWrite', error);
+    }
+};
+
+/**
+ * 保存生成配置到记录表（不写磁盘、不生成文件）
+ * @param ctx 请求上下文，body 见 GenerateDto
+ * @returns BaseResultData.ok()
+ */
+export async function saveRecord(ctx: AppContext) {
+    try {
+        await upsertRecord(readPayload(ctx), ctx?.user?.userId);
+        return BaseResultData.ok();
+    } catch (error: unknown) {
+        logServerError('dev-codegen/saveRecord', error);
+        return BaseResultData.fail(500, '保存生成记录失败');
     }
 };
 
@@ -378,18 +404,19 @@ export async function preview(ctx: AppContext) {
 /**
  * 写入生成结果（确认后调用），并保存生成记录
  * 1. 重新生成文件清单
- * 2. 任一目标已存在则整体拒绝，避免覆盖
+ * 2. 任一目标已存在：force=true 时覆盖写入，否则整体拒绝
  * 3. 逐个创建目录并写入
- * @param ctx 请求上下文，body 见 GenerateDto
+ * @param ctx 请求上下文，body 见 GenerateDto（force=true 时覆盖已存在文件）
  * @returns 已写入路径、handoff SQL 路径与记录ID
  */
 export async function write(ctx: AppContext) {
     try {
         const payload = readPayload(ctx);
+        const force = ((ctx.body || {}) as { force?: boolean }).force === true;
         const files = buildFiles(payload);
         const conflicts = files.filter((file) => existsSync(file.absolutePath)).map((f) => f.path);
-        if (conflicts.length > 0) {
-            return BaseResultData.fail(409, `以下文件已存在，请先手动处理：${conflicts.join('、')}`);
+        if (conflicts.length > 0 && !force) {
+            return BaseResultData.fail(409, `以下文件已存在，请先手动处理或在写入时选择强制覆盖：${conflicts.join('、')}`);
         };
         for (const file of files) {
             mkdirSync(dirname(file.absolutePath), { recursive: true });

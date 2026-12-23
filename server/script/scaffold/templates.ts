@@ -54,7 +54,7 @@ function queryBuilderLine(field: SchemaField, usage?: UsageConfig): string {
     if (control === 'select' && usage?.searchMultiple?.[field.name]) {
         return `.in('${field.name}', Array.isArray(${field.name}) ? ${field.name} : (${field.name} ? [${field.name}] : undefined))`;
     }
-    if (control === 'select' || control === 'date' || field.tsType === 'boolean') {
+    if (control === 'select' || control === 'date' || field.tsType === 'boolean' || field.tsType === 'number') {
         return `.eq('${field.name}', ${field.name})`;
     }
     return `.like('${field.name}', ${field.name})`;
