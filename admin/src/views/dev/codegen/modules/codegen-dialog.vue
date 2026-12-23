@@ -1,7 +1,7 @@
 <!-- 代码生成向导弹窗：新增 / 编辑保存配置 -->
 <template>
   <ElDialog v-model="dialogVisible" :title="dialogTitle" width="1480px" top="6vh" :close-on-click-modal="false">
-    <!-- 步骤条（自定义：圆点 + 连接线，已完成步骤可点击回跳；Schema 模式自动隐藏菜单配置） -->
+    <!-- 步骤条（自定义：圆点 + 连接线，已完成步骤可点击回跳；Schema 模式仅保留生成模式 + 数据表） -->
     <div class="codegen-steps">
       <template v-for="(s, i) in wizardSteps" :key="s.key">
         <div class="step-item" :class="stepState(i)" @click="goStep(i)">
@@ -84,9 +84,9 @@ const dialogTitle = computed(() => {
   return `编辑配置：${props.record?.slug ?? ''}`
 })
 
-/** 仅生成 Schema 时无需菜单配置，步骤条动态剔除该步骤 */
+/** 仅生成 Schema 时只需生成模式 + 数据表，跳过菜单配置与字段用途 */
 const wizardSteps = computed(() =>
-  form.mode === 'full' ? ALL_STEPS : ALL_STEPS.filter((s) => s.key !== 'menu')
+  form.mode === 'full' ? ALL_STEPS : ALL_STEPS.filter((s) => s.key === 'mode' || s.key === 'table')
 )
 
 /** 当前步骤 key（step 为 wizardSteps 的索引） */
@@ -222,6 +222,28 @@ function buildPayload(): Api.DevCodegen.GenerateParams {
   }
 }
 
+/** 模块标识格式与后端 GenerateDto 一致 */
+const SLUG_PATTERN = /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/
+
+/** 校验数据表步骤：新建需合法字段设计，已有需选中 Schema；Schema 模式还需模块标识 */
+function validateTableStep(): string | null {
+  if (form.mode === 'schema') {
+    form.slug = form.slug.trim()
+    if (!form.slug) return '请输入模块标识'
+    if (!SLUG_PATTERN.test(form.slug)) return '模块标识格式为 group-name，例如 business-goods'
+  }
+  if (form.source === 'new') {
+    const error = validateDesigner(form.tableConfig)
+    if (error) return error
+    if (form.tableConfig && !form.tableConfig.pkName?.trim()) {
+      form.tableConfig.pkName = derivePkName(form.slug)
+    }
+    return null
+  }
+  if (!form.schema) return '请选择已有 Schema'
+  return null
+}
+
 async function handleNext() {
   if (currentStep.value === 'menu') {
     try {
@@ -232,17 +254,9 @@ async function handleNext() {
     }
   }
   if (currentStep.value === 'table') {
-    if (form.source === 'new') {
-      const error = validateDesigner(form.tableConfig)
-      if (error) {
-        ElMessage.warning(error)
-        return
-      }
-      if (form.tableConfig && !form.tableConfig.pkName?.trim()) {
-        form.tableConfig.pkName = derivePkName(form.slug)
-      }
-    } else if (!form.schema) {
-      ElMessage.warning('请选择已有 Schema')
+    const error = validateTableStep()
+    if (error) {
+      ElMessage.warning(error)
       return
     }
   }
@@ -260,12 +274,20 @@ function validateUsageDefaults(): string | null {
   return null
 }
 
-/** 最后一步：校验默认值后保存配置 */
+/** 最后一步：Schema 模式校验数据表；完整模式校验字段用途默认值后保存配置 */
 async function handleSave() {
-  const error = validateUsageDefaults()
-  if (error) {
-    ElMessage.warning(error)
-    return
+  if (form.mode === 'schema') {
+    const tableError = validateTableStep()
+    if (tableError) {
+      ElMessage.warning(tableError)
+      return
+    }
+  } else {
+    const error = validateUsageDefaults()
+    if (error) {
+      ElMessage.warning(error)
+      return
+    }
   }
   saving.value = true
   try {
@@ -328,7 +350,13 @@ async function applyRecordToForm(detail: Api.DevCodegen.RecordItem) {
   form.roleCodes = detail.roleCodes ?? []
   form.dictFields = {}
   for (const key of Object.keys(usageState)) delete usageState[key]
-  if (detail.tableConfig && detail.tableConfig.fields.length > 0) {
+  if (form.mode === 'schema') {
+    // 仅生成 Schema 只支持新建表：回填表设计（旧记录无设计则置空）
+    form.source = 'new'
+    form.tableConfig = detail.tableConfig ?? { fields: [], pkName: '' }
+    form.schema = undefined
+    schemaFields.value = []
+  } else if (detail.tableConfig && detail.tableConfig.fields.length > 0) {
     form.source = 'new'
     form.tableConfig = detail.tableConfig
     form.schema = undefined
@@ -389,6 +417,11 @@ watch(
 watch(wizardSteps, () => {
   if (step.value > wizardSteps.value.length - 1) step.value = 0
 })
+
+/** 仅生成 Schema 只支持新建表：切入该模式时强制来源为新建 */
+watch(() => form.mode, (mode) => {
+  if (mode === 'schema') form.source = 'new'
+})
 </script>
 
 <style scoped>
@@ -399,6 +432,7 @@ watch(wizardSteps, () => {
   gap: 12px;
   padding: 14px 24px;
   margin-bottom: 20px;
+  margin-top: -20px;
   background: var(--el-fill-color-lighter);
   border-radius: 10px;
 }

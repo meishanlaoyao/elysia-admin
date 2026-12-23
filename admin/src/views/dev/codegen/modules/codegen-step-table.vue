@@ -1,8 +1,8 @@
 <!-- 代码生成向导：步骤「数据表」（新建字段设计器 / 选择已有 Schema） -->
 <template>
   <div class="codegen-body">
-    <!-- 来源切换：分段式选择器 -->
-    <div class="source-switch">
+    <!-- 来源切换：分段式选择器（仅生成 Schema 时只有新建表一种来源，整体隐藏） -->
+    <div v-if="form.mode === 'full'" class="source-switch">
       <div class="source-switch__item" :class="{ 'is-active': form.source === 'new' }" @click="form.source = 'new'">
         <ArtSvgIcon icon="ri:add-box-line" />
         <span>新建表</span>
@@ -17,6 +17,11 @@
     <!-- 新建：字段设计器（主键可编辑；树状 / BaseSchema 公共字段以锁定行展示） -->
     <template v-if="form.source === 'new'">
       <div class="codegen-file-bar">
+        <!-- Schema 模式：模块标识窄输入框，表名 / 主键实时联动 -->
+        <template v-if="form.mode === 'schema'">
+          <span class="codegen-file-bar__label">模块标识</span>
+          <ElInput v-model="form.slug" size="small" class="codegen-file-bar__slug" placeholder="例如 business-goods" />
+        </template>
         <span class="codegen-file-path">
           表：{{ snakeName }} · 主键：{{ pkDisplay }}（bigserial）
         </span>
@@ -526,6 +531,18 @@ function removeField(row: Api.DevCodegen.FieldConfig) {
   color: var(--el-text-color-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Schema 模式：模块标识窄输入框（固定 200px，禁止拉伸） */
+.codegen-file-bar__label {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+
+.codegen-file-bar__slug {
+  flex: 0 0 200px;
+  width: 200px;
 }
 
 .codegen-file-bar__actions {
