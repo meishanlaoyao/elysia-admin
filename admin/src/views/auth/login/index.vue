@@ -1,6 +1,8 @@
 <!-- 登录页面 -->
 <template>
-  <div class="flex w-full h-screen">
+  <!-- 伪装模式：不暴露登录界面文案与风格，显示伪装 404 页面 -->
+  <StealthDisguise v-if="isStealthMode && !loginVisible" />
+  <div v-else class="flex w-full h-screen">
     <LoginLeftView />
     <div class="relative flex-1">
       <AuthTopBar />
@@ -73,6 +75,7 @@ import { HttpError } from '@/utils/http/error'
 import { fetchLogin } from '@/api/auth'
 import { ElNotification, type FormInstance, type FormRules } from 'element-plus'
 import { useSettingStore } from '@/store/modules/setting'
+import StealthDisguise from './stealth-disguise.vue'
 
 defineOptions({ name: 'Login' })
 
@@ -143,8 +146,61 @@ const rules = computed<FormRules>(() => ({
 
 const loading = ref(false)
 
+// 伪装模式：开启后登录页显示伪装界面，按 Ctrl+Shift+L 唤起/隐藏登录控件
+const isStealthMode = import.meta.env.VITE_LOGIN_STEALTH_MODE === 'true'
+const loginVisible = ref(!isStealthMode)
+const STEALTH_TITLE = '404 Not Found'
+const FAVICON_BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+let originalFaviconHref = ''
+
+/** 设置标签页图标（index.html 中 rel="shortcut icon" 的 link） */
+const setFavicon = (href: string) => {
+  const link = document.querySelector<HTMLLinkElement>('link[rel~="icon"]')
+  if (!link) return
+  // 移除 type 属性，避免声明的 MIME 与 data URI 实际类型不一致导致浏览器拒绝加载
+  link.removeAttribute('type')
+  link.href = href
+}
+
+/** 唤起/隐藏登录控件，并同步伪装浏览器标签页标题与图标 */
+const toggleLoginVisible = () => {
+  loginVisible.value = !loginVisible.value
+  document.title = loginVisible.value
+    ? `${t('menus.login.title')} - ${systemName}`
+    : STEALTH_TITLE
+  setFavicon(loginVisible.value ? originalFaviconHref : FAVICON_BLANK)
+}
+
+/** 伪装模式快捷键：Ctrl+Shift+L */
+const handleStealthKeydown = (e: KeyboardEvent) => {
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'l') {
+    e.preventDefault()
+    toggleLoginVisible()
+  }
+}
+
 onMounted(() => {
   setupAccount('admin')
+  if (isStealthMode) {
+    const faviconLink = document.querySelector<HTMLLinkElement>('link[rel~="icon"]')
+    originalFaviconHref = faviconLink?.href ?? ''
+    setFavicon(FAVICON_BLANK)
+    document.title = STEALTH_TITLE
+    // 路由守卫 setPageTitle 会在导航后 150ms 延时重设标题（utils/router.ts），
+    // 需在其之后再次覆盖，避免刷新后标签页暴露"登录"字样
+    setTimeout(() => {
+      if (!loginVisible.value) document.title = STEALTH_TITLE
+    }, 300)
+    window.addEventListener('keydown', handleStealthKeydown)
+  }
+})
+
+onUnmounted(() => {
+  if (isStealthMode) {
+    window.removeEventListener('keydown', handleStealthKeydown)
+    // 离开登录页（如登录成功）后恢复应用图标
+    setFavicon(originalFaviconHref)
+  }
 })
 
 // 设置账号
