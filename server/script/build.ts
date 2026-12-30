@@ -70,7 +70,11 @@ generateRegistry({
 
 // 主进程 + Worker + Processor 单次构建，共享 chunk
 const processorEntries = discoverProcessorEntries();
-await runUnifiedBuild(processorEntries, distDir);
+const backupEnabled = appConfig.backup.enabled === true;
+await runUnifiedBuild(processorEntries, distDir, backupEnabled);
+if (!backupEnabled) {
+  logger.info('✓ production.yaml 未开启 backup，已跳过打包数据库备份实现');
+};
 
 logger.info('✓ 主进程构建完成 → dist/index.js');
 logger.info('✓ Worker 构建完成 → dist/workers.js');

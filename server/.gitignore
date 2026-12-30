@@ -10,6 +10,7 @@
 /dist
 /script/.build-entries
 /logs
+/backups
 .pnp.js
 
 # testing

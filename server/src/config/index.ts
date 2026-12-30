@@ -34,6 +34,14 @@ const raw = YAML.parse(text) as Record<string, unknown>;
     ...(raw.crypto as Record<string, unknown> | undefined),
 };
 
+(raw as { backup: Record<string, unknown> }).backup = {
+    enabled: false,
+    dir: './backups',
+    keep: 7,
+    time: '02:00',
+    ...(raw.backup as Record<string, unknown> | undefined),
+};
+
 if (!Value.Check(ConfigSchema, raw)) {
     const detail = [...Value.Errors(ConfigSchema, raw)]
         .map((e) => `  - ${e.path}: ${e.message}`)

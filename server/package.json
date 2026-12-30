@@ -39,6 +39,7 @@
     "start": "NODE_ENV=production bun dist/index.js",
     "db:push": "bun ./script/generate-dbconfig.ts push",
     "db:pull": "bun ./script/generate-dbconfig.ts pull",
+    "db:backup": "NODE_ENV=development bun run script/db-backup.ts",
     "docker:build": "docker build -t hnq1/elysia-admin:latest .",
     "docker:run": "docker run -d --init --name elysia-admin -p 3000:3000 hnq1/elysia-admin:latest",
     "docker:stop": "docker stop elysia-admin",

@@ -6,6 +6,7 @@ import { ConnectRedis, quitRedis } from '@/core/database/redis';
 import { InitAppQueues, queueManager } from '@/infrastructure/queue';
 import { appendFatalLog, flushLogs, logger } from '@/shared/logger';
 import { StopAllCronJobs } from '@/infrastructure/cron/cron-scheduler';
+import { StartDbBackup, StopDbBackup } from '@/infrastructure/db-backup/boot';
 import { ApplyDnsResultOrder, ProbeOutboundDualStack } from '@/shared/dual-stack-probe';
 
 async function runSeedData() {
@@ -25,6 +26,7 @@ async function gracefulShutdown(signal: string) {
     shuttingDown = true;
     logger.info(`收到 ${signal} 信号，正在关闭应用...`);
     StopAllCronJobs();
+    await StopDbBackup();
     try {
         const stop = httpServer?.stop;
         if (stop) await Promise.resolve(stop.call(httpServer));
@@ -80,6 +82,7 @@ async function bootstrap() {
         const isProduction = appEnv === 'production';
         await runNetworkProbeIfNeeded(appEnv);
         await Promise.all([EnsurePg(), ConnectRedis()]);
+        await StartDbBackup();
         await InitAppQueues();
         const app = await CreateApp();
         await runSeedData();

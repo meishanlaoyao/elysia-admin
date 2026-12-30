@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, rmSync, mkdirSync, writeFileSync, cpSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { logger } from '@/shared/logger';
 
 const PROCESSORS_ROOT = './src/infrastructure/queue/queues';
@@ -75,7 +75,23 @@ export function removeBuildEntryStubs(): void {
     };
 };
 
-async function runBunBuild(entrypoints: string[], outdir: string): Promise<void> {
+function dbBackupStripPlugin(enabled: boolean) {
+    return {
+        name: 'db-backup-strip',
+        setup(build: { onResolve: (opts: { filter: RegExp }, cb: () => { path: string }) => void }) {
+            if (enabled) return;
+            const stub = resolve(BUILD_ENTRIES_DIR, 'db-backup-boot-stub.ts');
+            writeFileSync(
+                stub,
+                'export async function StartDbBackup() {}\nexport function StopDbBackup() {}\n',
+                'utf-8',
+            );
+            build.onResolve({ filter: /db-backup[/\\]boot(\.ts)?$/ }, () => ({ path: stub }));
+        },
+    };
+};
+
+async function runBunBuild(entrypoints: string[], outdir: string, backupEnabled = true): Promise<void> {
     const result = await Bun.build({
         entrypoints,
         outdir,
@@ -85,6 +101,7 @@ async function runBunBuild(entrypoints: string[], outdir: string): Promise<void>
         splitting: true,
         naming: { chunk: 'chunks/chunk-[hash].[ext]' },
         external: ['pino-pretty'],
+        plugins: [dbBackupStripPlugin(backupEnabled)],
     });
     if (!result.success) {
         for (const log of result.logs) {
@@ -105,10 +122,14 @@ export async function runProcessorBuild(processorEntries: ProcessorEntry[], outd
 };
 
 /** 单次统一构建：index + workers + processors 共享 chunk */
-export async function runUnifiedBuild(processorEntries: ProcessorEntry[], outdir: string): Promise<void> {
+export async function runUnifiedBuild(
+    processorEntries: ProcessorEntry[],
+    outdir: string,
+    backupEnabled = true,
+): Promise<void> {
     try {
         const entrypoints = generateBuildEntryStubs(processorEntries);
-        await runBunBuild(entrypoints, outdir);
+        await runBunBuild(entrypoints, outdir, backupEnabled);
     } finally {
         removeBuildEntryStubs();
     };

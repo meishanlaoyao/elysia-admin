@@ -130,6 +130,18 @@ const LogSchema = t.Object({
     onlyError: t.Boolean(),
 }, strict);
 
+/** 数据库自动备份配置 */
+const BackupSchema = t.Object({
+    /** 是否开启每日自动备份 */
+    enabled: t.Boolean(),
+    /** 备份文件目录（相对路径相对进程 cwd） */
+    dir: t.String({ minLength: 1 }),
+    /** 最多保留的备份文件数量 */
+    keep: t.Number({ minimum: 1 }),
+    /** 每天执行时刻，HH:mm，服务器本地时区 */
+    time: t.String({ pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }),
+}, strict);
+
 /** 请求/响应加解密配置（RSA + AES-GCM 混合加密） */
 const CryptoMethodSchema = t.Union([
     t.Literal('GET'), t.Literal('POST'), t.Literal('PUT'),
@@ -160,6 +172,7 @@ export const ConfigSchema = t.Object({
     orders: OrdersSchema,
     log: LogSchema,
     crypto: CryptoSchema,
+    backup: BackupSchema,
 }, strict);
 
 export type IConfig = Static<typeof ConfigSchema>;
